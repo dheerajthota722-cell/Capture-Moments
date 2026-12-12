@@ -1,0 +1,63 @@
+{% extends "base.html" %}
+{% block content %}
+<section class="hero">
+  <p class="eyebrow">MAKE EVERY MOMENT LAST</p>
+  <h1>Find the right photographer for your special moments.</h1>
+  <p>Discover photographers nearby or explore professionals from anywhere.</p>
+  <form class="search search-panel" method="get">
+    <div class="mode-choice">
+      <label class="mode-option">
+        <input type="radio" name="mode" value="nearby" {% if mode == 'nearby' %}checked{% endif %}>
+        <span><strong>Nearby photographers</strong><small>Search in your city or area</small></span>
+      </label>
+      <label class="mode-option">
+        <input type="radio" name="mode" value="all" {% if mode == 'all' %}checked{% endif %}>
+        <span><strong>Explore all</strong><small>Browse every photographer</small></span>
+      </label>
+    </div>
+    <input name="area" value="{{ area }}" placeholder="Enter your city or area (e.g. Anantapur)">
+    <select name="service" aria-label="Filter by photography service">
+      <option value="">All photography types</option>
+      {% for item in ['Wedding', 'Birthday', 'Engagement', 'Portrait'] %}
+        <option value="{{ item }}" {% if service == item %}selected{% endif %}>{{ item }}</option>
+      {% endfor %}
+    </select>
+    <button type="submit">Find photographers</button>
+  </form>
+  <p class="search-help">Nearby search currently matches the city/area you enter. Choose “Explore all” to see photographers from every listed location.</p>
+</section>
+
+<div class="section-heading">
+  <div>
+    <p class="eyebrow">YOUR PHOTOGRAPHER OPTIONS</p>
+    <h2>{% if mode == 'nearby' %}Photographers near your selected area{% else %}Explore all photographers{% endif %}</h2>
+  </div>
+  <span class="result-count">{{ photographers|length }} found</span>
+</div>
+
+{% if mode == 'nearby' and not area %}
+  <div class="notice">Enter your city or area above to find nearby photographers, or select “Explore all” to browse everyone.</div>
+{% elif not photographers %}
+  <div class="notice">No photographers match these filters yet. Try another area or choose “Explore all”.</div>
+{% else %}
+  <div class="cards">
+  {% for p in photographers %}
+    <article class="card">
+      <img class="avatar" src="{{ p.photo }}" alt="Photographer profile">
+      <div class="cardbody">
+        <h3>{{ p.name }}</h3>
+        <p><span class="location-tag">{{ p.area }}</span> · {{ p.experience }} experience</p>
+        <p>★ {{ p.rating }} <span class="muted">({{ p.reviews }} reviews)</span></p>
+        <p>{{ p.about }}</p>
+        <p class="availability-tag {% if p.slots|selectattr('available')|list %}available{% else %}unavailable{% endif %}">
+          {% if p.slots|selectattr('available')|list %}Available slots listed{% else %}No available slots listed{% endif %}
+        </p>
+        <a class="button" href="{{ url_for('photographer_detail', photographer_id=p.id) }}">View profile & availability</a>
+        <a class="textlink" href="{{ url_for('photographer_dashboard', photographer_id=p.id) }}">Demo photographer dashboard</a>
+      </div>
+    </article>
+  {% endfor %}
+  </div>
+{% endif %}
+<p class="hint">Demo note: login is intentionally not included yet. Dashboard links are for local testing only. Photographers and availability are sample data.</p>
+{% endblock %}

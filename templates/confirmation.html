@@ -1,0 +1,16 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="successpanel">
+  <p class="eyebrow">BOOKING CONFIRMED</p>
+  <h1>Your moment is one step closer!</h1>
+  <p>Booking reference: <strong>CM-{{ "%05d"|format(booking.id) }}</strong></p>
+  <p>Photographer: {{ booking.photographer_name }}</p>
+  <p>Service: {{ booking.service }}</p>
+  <p>Date and time: {{ booking.date }} · {{ booking.start }}–{{ booking.end }}</p>
+  <p>Venue: {{ booking.venue_type }}</p>
+  <p>Address: {{ booking.event_address }}</p>
+  <h2>Estimated price: ₹{{ "{:,}".format(booking.price) }}</h2>
+  <p class="hint">Demo version: email/SMS notifications will be connected through AWS later.</p>
+  <a class="button" href="{{ url_for('home') }}">Back to photographers</a>
+</div>
+{% endblock %}

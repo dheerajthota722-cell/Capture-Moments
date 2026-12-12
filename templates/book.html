@@ -1,0 +1,57 @@
+{% extends "base.html" %}
+{% block content %}
+<p class="eyebrow">BOOK A SESSION</p>
+<h1>{{ photographer.name }}</h1>
+<p>Select an available slot, service and event location.</p>
+<form class="form" method="post">
+  <label>Your name<input name="customer_name" required></label>
+  <label>Email address<input type="email" name="customer_email" required></label>
+  <label>Phone number<input name="customer_phone" required></label>
+  <label>Photography service
+    <select name="service" id="service" required>
+      <option value="">Choose a service</option>
+      {% for service, price in photographer.services.items() %}
+        <option value="{{ service }}" data-price="{{ price }}">{{ service }} – ₹{{ "{:,}".format(price) }}</option>
+      {% endfor %}
+    </select>
+  </label>
+  <p class="price-preview" id="price-preview">Choose a service to see its price.</p>
+  <label>Available date and time
+    <select name="slot_choice" id="slot_choice" required>
+      <option value="">Choose an available slot</option>
+      {% for slot in slots %}
+        <option value="{{ slot.date }}|{{ slot.start }}" data-date="{{ slot.date }}" data-start="{{ slot.start }}">
+          {{ slot.date }} · {{ slot.start }} – {{ slot.end }}
+        </option>
+      {% endfor %}
+    </select>
+  </label>
+  <input type="hidden" name="date" id="date">
+  <input type="hidden" name="start" id="start">
+  <label>Where should the session happen?
+    <select name="venue_type" required>
+      <option value="">Choose location type</option>
+      <option value="Photographer visits customer">Photographer visits my location</option>
+      <option value="Customer visits photographer studio">I will visit the photographer's studio</option>
+    </select>
+  </label>
+  <label>Event address / studio location<input name="event_address" required placeholder="Enter full address"></label>
+  <label>Event details<textarea name="event_notes" rows="3" placeholder="Occasion, expected duration, special requests..."></textarea></label>
+  <button type="submit">Confirm booking</button>
+</form>
+<script>
+const service = document.getElementById("service");
+const preview = document.getElementById("price-preview");
+service.addEventListener("change", () => {
+  const option = service.options[service.selectedIndex];
+  preview.textContent = option.dataset.price
+    ? "Service price: ₹" + Number(option.dataset.price).toLocaleString("en-IN")
+    : "Choose a service to see its price.";
+});
+document.getElementById("slot_choice").addEventListener("change", function () {
+  const option = this.options[this.selectedIndex];
+  document.getElementById("date").value = option.dataset.date || "";
+  document.getElementById("start").value = option.dataset.start || "";
+});
+</script>
+{% endblock %}

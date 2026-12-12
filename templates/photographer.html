@@ -1,0 +1,26 @@
+{% extends "base.html" %}
+{% block content %}
+<section class="profile">
+  <img class="profilepic" src="{{ photographer.photo }}" alt="Photographer">
+  <div>
+    <p class="eyebrow">PHOTOGRAPHER PROFILE</p>
+    <h1>{{ photographer.name }}</h1>
+    <p>{{ photographer.area }} · {{ photographer.experience }} experience</p>
+    <p>★ {{ photographer.rating }} / 5 · {{ photographer.reviews }} customer reviews</p>
+    <p>{{ photographer.about }}</p>
+    <a class="button" href="{{ url_for('book', photographer_id=photographer.id) }}">Next – check availability & prices</a>
+  </div>
+</section>
+<h2>Portfolio</h2>
+<div class="gallery">
+{% for photo in photographer.portfolio %}
+  <img src="{{ photo }}" alt="Portfolio photograph">
+{% endfor %}
+</div>
+<h2>Services and starting prices</h2>
+<div class="pricegrid">
+{% for service, price in photographer.services.items() %}
+  <div class="pricebox"><strong>{{ service }}</strong><span>₹{{ "{:,}".format(price) }}</span></div>
+{% endfor %}
+</div>
+{% endblock %}
