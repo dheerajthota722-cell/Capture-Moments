@@ -1,26 +1,18 @@
 {% extends "base.html" %}
+{% block title %}{{ photographer.name }} | Capture Moments{% endblock %}
 {% block content %}
 <section class="profile">
-  <img class="profilepic" src="{{ photographer.photo }}" alt="Photographer">
-  <div>
-    <p class="eyebrow">PHOTOGRAPHER PROFILE</p>
+  <div class="profile-image-wrap"><img class="profilepic" src="{{ photographer.photo }}" alt="Sample profile portrait for {{ photographer.name }}"></div>
+  <div class="profile-info">
+    <p class="eyebrow">PHOTOGRAPHER PROFILE · DEMO</p>
     <h1>{{ photographer.name }}</h1>
-    <p>{{ photographer.area }} · {{ photographer.experience }} experience</p>
-    <p>★ {{ photographer.rating }} / 5 · {{ photographer.reviews }} customer reviews</p>
+    <p class="profile-location"><span class="pin">⌖</span> {{ photographer.area }} <span class="meta-dot">·</span> {{ photographer.experience }} experience</p>
+    <p class="profile-rating">★ {{ photographer.rating }} / 5 <span class="muted">({{ photographer.reviews }} sample reviews)</span></p>
     <p>{{ photographer.about }}</p>
-    <a class="button" href="{{ url_for('book', photographer_id=photographer.id) }}">Next – check availability & prices</a>
+    <div class="profile-actions"><a class="button" href="{{ url_for('book', photographer_id=photographer.id) }}">Check availability & prices →</a><a class="button button-outline" href="https://www.google.com/maps/search/?api=1&query={{ photographer.area|urlencode }}" target="_blank" rel="noopener noreferrer">View location ↗</a></div>
   </div>
 </section>
-<h2>Portfolio</h2>
-<div class="gallery">
-{% for photo in photographer.portfolio %}
-  <img src="{{ photo }}" alt="Portfolio photograph">
-{% endfor %}
-</div>
-<h2>Services and starting prices</h2>
-<div class="pricegrid">
-{% for service, price in photographer.services.items() %}
-  <div class="pricebox"><strong>{{ service }}</strong><span>₹{{ "{:,}".format(price) }}</span></div>
-{% endfor %}
-</div>
+<section class="content-section"><div class="section-heading"><div><p class="eyebrow">A FEW MOMENTS</p><h2>Portfolio</h2></div></div><div class="gallery">{% for photo in photographer.portfolio %}<img src="{{ photo }}" alt="Sample portfolio photograph" loading="lazy">{% endfor %}</div></section>
+<section class="content-section"><div class="section-heading"><div><p class="eyebrow">WHAT THEY OFFER</p><h2>Services and starting prices</h2></div></div><div class="pricegrid">{% for service, price in photographer.services.items() %}<div class="pricebox"><strong>{{ service }}</strong><span>₹{{ "{:,}".format(price) }}</span></div>{% endfor %}</div></section>
+<p class="hint">Sample profile for demonstration only. The map link opens a search for the listed city, not an exact studio address.</p>
 {% endblock %}
