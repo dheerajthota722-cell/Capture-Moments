@@ -1,13 +1,48 @@
 from datetime import datetime, date
-from flask import Flask, render_template, request, redirect, url_for, flash
+import os
+import sqlite3
+from functools import wraps
+from werkzeug.security import generate_password_hash, check_password_hash
+from flask import Flask, render_template, request, redirect, url_for, flash, session
 
 app = Flask(__name__)
-app.secret_key = "change-this-to-a-long-random-secret-before-production"
+app.secret_key = os.environ.get("SECRET_KEY", "dev-only-change-this-secret-key")
+DATABASE = os.environ.get("DATABASE_PATH", os.path.join(os.path.dirname(__file__), "capturemoments.db"))
+
+def get_db():
+    connection = sqlite3.connect(DATABASE)
+    connection.row_factory = sqlite3.Row
+    return connection
+
+def init_db():
+    with get_db() as db:
+        db.execute("""CREATE TABLE IF NOT EXISTS customers (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            name TEXT NOT NULL,
+            email TEXT NOT NULL UNIQUE,
+            password_hash TEXT NOT NULL
+        )""")
+
+init_db()
+
+def login_required(role=None):
+    def decorator(view):
+        @wraps(view)
+        def wrapped(*args, **kwargs):
+            if not session.get("user_id"):
+                flash("Please log in to continue.", "error")
+                return redirect(url_for("login_choice"))
+            if role and session.get("role") != role:
+                flash("Please use the correct account type to access this page.", "error")
+                return redirect(url_for("login_choice"))
+            return view(*args, **kwargs)
+        return wrapped
+    return decorator
 
 # Demonstration profiles only. These are sample listings, not verified businesses.
 photographers = [
     {
-        "id": 1, "name": "Arjun Photography", "area": "Anantapur",
+        "id": 1, "name": "Arjun Photography", "email": "photographer1@capturemoments.demo", "area": "Anantapur",
         "rating": 4.8, "reviews": 42, "experience": "5 years",
         "about": "Wedding, portrait and event photography with a focus on natural moments.",
         "photo": "https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=600&h=600&fit=crop",
@@ -16,7 +51,7 @@ photographers = [
         "slots": [{"date": "2027-01-10", "start": "09:00", "end": "12:00", "available": True}, {"date": "2027-01-10", "start": "14:00", "end": "17:00", "available": True}, {"date": "2027-01-11", "start": "10:00", "end": "13:00", "available": True}]
     },
     {
-        "id": 2, "name": "Moments Studio", "area": "Tadipatri",
+        "id": 2, "name": "Moments Studio", "email": "photographer2@capturemoments.demo", "area": "Tadipatri",
         "rating": 4.6, "reviews": 28, "experience": "3 years",
         "about": "Creative event and family photography for joyful celebrations.",
         "photo": "https://images.unsplash.com/photo-1500648767791-00dcc994a43e?w=600&h=600&fit=crop",
@@ -25,7 +60,7 @@ photographers = [
         "slots": [{"date": "2027-01-10", "start": "09:00", "end": "11:00", "available": True}, {"date": "2027-01-12", "start": "13:00", "end": "16:00", "available": True}]
     },
     {
-        "id": 3, "name": "Creative Frames", "area": "Bengaluru",
+        "id": 3, "name": "Creative Frames", "email": "photographer3@capturemoments.demo", "area": "Bengaluru",
         "rating": 4.7, "reviews": 35, "experience": "4 years",
         "about": "Lifestyle, candid portraits and modern celebration photography.",
         "photo": "https://images.unsplash.com/photo-1531123897727-8f129e1688ce?w=600&h=600&fit=crop",
@@ -34,7 +69,7 @@ photographers = [
         "slots": [{"date": "2027-01-13", "start": "10:00", "end": "13:00", "available": True}, {"date": "2027-01-14", "start": "15:00", "end": "18:00", "available": True}]
     },
     {
-        "id": 4, "name": "Pixel Stories", "area": "Hyderabad",
+        "id": 4, "name": "Pixel Stories", "email": "photographer4@capturemoments.demo", "area": "Hyderabad",
         "rating": 4.9, "reviews": 56, "experience": "6 years",
         "about": "Story-led wedding, event and portrait photography.",
         "photo": "https://images.unsplash.com/photo-1524504388940-b1c1722653e1?w=600&h=600&fit=crop",
@@ -43,7 +78,7 @@ photographers = [
         "slots": [{"date": "2027-01-15", "start": "09:00", "end": "12:00", "available": True}, {"date": "2027-01-16", "start": "14:00", "end": "17:00", "available": True}]
     },
     {
-        "id": 5, "name": "Dream Capture Studio", "area": "Kurnool",
+        "id": 5, "name": "Dream Capture Studio", "email": "photographer5@capturemoments.demo", "area": "Kurnool",
         "rating": 4.5, "reviews": 21, "experience": "2 years",
         "about": "Warm family portraits, birthdays and small event coverage.",
         "photo": "https://images.unsplash.com/photo-1544005313-94ddf0286df2?w=600&h=600&fit=crop",
@@ -52,7 +87,7 @@ photographers = [
         "slots": [{"date": "2027-01-17", "start": "10:00", "end": "13:00", "available": True}, {"date": "2027-01-18", "start": "15:00", "end": "18:00", "available": True}]
     },
     {
-        "id": 6, "name": "Golden Lens Photography", "area": "Vijayawada",
+        "id": 6, "name": "Golden Lens Photography", "email": "photographer6@capturemoments.demo", "area": "Vijayawada",
         "rating": 4.7, "reviews": 31, "experience": "4 years",
         "about": "Bright, colorful photography for weddings and special occasions.",
         "photo": "https://images.unsplash.com/photo-1508214751196-bcfd4ca60f91?w=600&h=600&fit=crop",
@@ -71,6 +106,77 @@ def get_photographer(photographer_id):
 
 
 @app.route("/")
+def index():
+    if session.get("role") == "customer":
+        return redirect(url_for("home"))
+    if session.get("role") == "photographer":
+        return redirect(url_for("photographer_dashboard", photographer_id=session["photographer_id"]))
+    return redirect(url_for("login_choice"))
+
+@app.route("/login")
+def login_choice():
+    return render_template("login_choice.html")
+
+@app.route("/login/customer", methods=["GET", "POST"])
+def customer_login():
+    if request.method == "POST":
+        email = request.form.get("email", "").strip().lower()
+        password = request.form.get("password", "")
+        with get_db() as db:
+            customer = db.execute("SELECT * FROM customers WHERE email = ?", (email,)).fetchone()
+        if customer and check_password_hash(customer["password_hash"], password):
+            session.clear()
+            session.update(user_id=customer["id"], name=customer["name"], email=customer["email"], role="customer")
+            flash("Welcome back!", "success")
+            return redirect(url_for("home"))
+        flash("Incorrect email or password.", "error")
+    return render_template("login.html", account_type="Customer", register=False)
+
+@app.route("/register/customer", methods=["GET", "POST"])
+def customer_register():
+    if request.method == "POST":
+        name = request.form.get("name", "").strip()
+        email = request.form.get("email", "").strip().lower()
+        password = request.form.get("password", "")
+        if not name or not email or len(password) < 8:
+            flash("Enter your name, a valid email and a password with at least 8 characters.", "error")
+            return render_template("register.html")
+        try:
+            with get_db() as db:
+                cursor = db.execute("INSERT INTO customers(name,email,password_hash) VALUES(?,?,?)",
+                    (name, email, generate_password_hash(password)))
+                customer_id = cursor.lastrowid
+            session.clear()
+            session.update(user_id=customer_id, name=name, email=email, role="customer")
+            flash("Your customer account has been created.", "success")
+            return redirect(url_for("home"))
+        except sqlite3.IntegrityError:
+            flash("An account with this email already exists. Please log in.", "error")
+    return render_template("register.html")
+
+@app.route("/login/photographer", methods=["GET", "POST"])
+def photographer_login():
+    if request.method == "POST":
+        email = request.form.get("email", "").strip().lower()
+        password = request.form.get("password", "")
+        photographer = next((p for p in photographers if p["email"] == email), None)
+        if photographer and password == "Capture@123":
+            session.clear()
+            session.update(user_id=photographer["id"], photographer_id=photographer["id"],
+                           name=photographer["name"], email=email, role="photographer")
+            flash("Photographer login successful.", "success")
+            return redirect(url_for("photographer_dashboard", photographer_id=photographer["id"]))
+        flash("Incorrect photographer email or password.", "error")
+    return render_template("login.html", account_type="Photographer", register=False)
+
+@app.route("/logout")
+def logout():
+    session.clear()
+    flash("You have been logged out.", "success")
+    return redirect(url_for("login_choice"))
+
+@app.route("/discover")
+@login_required("customer")
 def home():
     mode = request.args.get("mode", "nearby").strip().lower()
     if mode not in ("nearby", "all"):
@@ -99,6 +205,7 @@ def photographer_detail(photographer_id):
 
 
 @app.route("/book/<int:photographer_id>", methods=["GET", "POST"])
+@login_required("customer")
 def book(photographer_id):
     global next_booking_id
     photographer = get_photographer(photographer_id)
@@ -147,17 +254,25 @@ def book(photographer_id):
 
 
 @app.route("/photographer-dashboard/<int:photographer_id>")
+@login_required("photographer")
 def photographer_dashboard(photographer_id):
+    if session.get("photographer_id") != photographer_id:
+        flash("You can only access your own photographer dashboard.", "error")
+        return redirect(url_for("login_choice"))
     photographer = get_photographer(photographer_id)
     if not photographer:
         flash("Photographer not found.", "error")
-        return redirect(url_for("home"))
+        return redirect(url_for("login_choice"))
     own_bookings = [b for b in bookings if b["photographer_id"] == photographer_id]
     return render_template("photographer_dashboard.html", photographer=photographer, bookings=own_bookings)
 
 
 @app.route("/photographer-dashboard/<int:photographer_id>/availability", methods=["POST"])
+@login_required("photographer")
 def add_availability(photographer_id):
+    if session.get("photographer_id") != photographer_id:
+        flash("You can only edit your own account.", "error")
+        return redirect(url_for("login_choice"))
     photographer = get_photographer(photographer_id)
     if not photographer:
         flash("Photographer not found.", "error")
@@ -180,7 +295,11 @@ def add_availability(photographer_id):
 
 
 @app.route("/photographer-dashboard/<int:photographer_id>/prices", methods=["POST"])
+@login_required("photographer")
 def update_prices(photographer_id):
+    if session.get("photographer_id") != photographer_id:
+        flash("You can only edit your own account.", "error")
+        return redirect(url_for("login_choice"))
     photographer = get_photographer(photographer_id)
     if not photographer:
         flash("Photographer not found.", "error")

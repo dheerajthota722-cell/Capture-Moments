@@ -44,12 +44,11 @@
           <p class="card-about">{{ p.about }}</p>
           <p class="availability-tag {% if p.slots|selectattr('available')|list %}available{% else %}unavailable{% endif %}"><span class="status-dot"></span>{% if p.slots|selectattr('available')|list %}Availability listed{% else %}No slots currently listed{% endif %}</p>
           <div class="card-actions"><a class="button" href="{{ url_for('photographer_detail', photographer_id=p.id) }}">View profile <span>→</span></a><a class="location-link" href="https://www.google.com/maps/search/?api=1&query={{ p.area|urlencode }}" target="_blank" rel="noopener noreferrer">View location ↗</a></div>
-          <a class="dashboard-link" href="{{ url_for('photographer_dashboard', photographer_id=p.id) }}">Open demo photographer dashboard</a>
         </div>
       </article>
     {% endfor %}
     </div>
   {% endif %}
 </section>
-<p class="hint demo-disclaimer">Demo project: photographer names, ratings, reviews, photos, prices and availability are sample content, not verified real listings. Login and photographer registration are not included yet.</p>
+<p class="hint demo-disclaimer">Demo project: photographer names, ratings, reviews, photos, prices and availability are sample content, not verified real listings. Customer registration and demo photographer login are available.</p>
 {% endblock %}

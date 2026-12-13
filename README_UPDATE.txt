@@ -1,31 +1,47 @@
-CAPTURE MOMENTS - UPDATE PACKAGE
+CAPTUREMOMENTS - LOGIN UPDATE
 
-Included replacement files:
-- app.py
-- templates/base.html
-- templates/home.html
-- templates/photographer.html
-- static/css/style.css
+This package contains the complete updated Flask project.
 
-How to apply:
-1. Make a backup of your current GitHub repository.
-2. Replace each file at the same path with the matching file in this package.
-3. Keep your existing templates/book.html, templates/confirmation.html,
-   templates/photographer_dashboard.html and requirements.txt unchanged.
-4. Commit the changes to the main branch. Render should redeploy automatically.
+FEATURES
+- First page offers Customer Login and Photographer Login.
+- Customer can create an account, log in, browse photographers and book.
+- Photographer login opens that photographer's own dashboard.
+- Photographer dashboard routes are protected by session login and photographer ID checks.
+- Customer passwords are stored as Werkzeug password hashes in SQLite.
+- Existing photographer discovery, profile, booking, confirmation, price and availability features are retained.
 
-What changed:
-- New warm cream / plum visual theme and DM Sans + Playfair Display fonts.
-- More attractive Nearby / Explore selection cards.
-- Circular profile photos on listing cards and profile pages.
-- City-level Google Maps search links.
-- Six sample photographer profiles across six cities.
-- Existing booking, confirmation and demo dashboard routes are retained.
+RUN LOCALLY
+1. Extract this folder.
+2. Open a terminal inside the CaptureMoments folder.
+3. Install dependencies: pip install -r requirements.txt
+4. Run: python app.py
+5. Open http://127.0.0.1:5000
 
-Important demo notes:
-- All added listings, names, ratings, reviews, prices, photos and slots are sample content.
-- Nearby search is city/area text matching, not GPS or distance search.
-- Map links search the listed city only; they do not identify a verified studio address.
-- Data and bookings remain in memory and reset when the server restarts/redeploys.
-- The Flask secret key is a placeholder; set a secure environment-based secret before production.
-- Login and photographer registration remain intentionally unimplemented.
+PHOTOGRAPHER DEMO LOGINS
+All sample photographer accounts use password: Capture@123
+
+1. photographer1@capturemoments.demo
+2. photographer2@capturemoments.demo
+3. photographer3@capturemoments.demo
+4. photographer4@capturemoments.demo
+5. photographer5@capturemoments.demo
+6. photographer6@capturemoments.demo
+
+CUSTOMER
+Use "Create a customer account" to register with your own email and password.
+
+RENDER SETTINGS
+- Root Directory: CaptureMoments (if the GitHub repository contains this folder as its top-level project folder).
+  If you upload the contents of this folder directly to the repository root, leave Root Directory blank.
+- Build Command: pip install -r requirements.txt
+- Start Command: gunicorn app:app
+- Add environment variable SECRET_KEY with a long random value.
+- Optional: set DATABASE_PATH to a persistent disk path, for example /var/data/capturemoments.db, and attach a Render persistent disk mounted at /var/data.
+  Without a persistent disk, SQLite data may be lost when the service filesystem is replaced.
+
+IMPORTANT PROTOTYPE LIMITATIONS
+- Photographer accounts and their sample profiles are demo accounts, not real registrations.
+- Photographer demo password is shared for demonstration only. Do not use these credentials for a real public service.
+- Customer accounts use SQLite; for reliable persistence on Render, configure a persistent disk as described above.
+- Booking data, sample photographer availability and prices are currently held in application memory and reset when the app restarts.
+- Before production, add real photographer registration, password management, database-backed bookings, CSRF protection, rate limiting and secure account recovery.
