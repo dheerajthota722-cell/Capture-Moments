@@ -1,16 +1,18 @@
 {% extends "base.html" %}
 {% block content %}
 <div class="successpanel">
-  <p class="eyebrow">BOOKING CONFIRMED</p>
-  <h1>Your moment is one step closer!</h1>
+  <p class="eyebrow">BOOKING REQUEST CREATED</p>
+  <h1>Your booking details are ready.</h1>
   <p>Booking reference: <strong>CM-{{ "%05d"|format(booking.id) }}</strong></p>
   <p>Photographer: {{ booking.photographer_name }}</p>
   <p>Service: {{ booking.service }}</p>
   <p>Date and time: {{ booking.date }} · {{ booking.start }}–{{ booking.end }}</p>
   <p>Venue: {{ booking.venue_type }}</p>
   <p>Address: {{ booking.event_address }}</p>
-  <h2>Estimated price: ₹{{ "{:,}".format(booking.price) }}</h2>
-  <p class="hint">Demo version: email/SMS notifications will be connected through AWS later.</p>
-  <a class="button" href="{{ url_for('home') }}">Back to photographers</a>
+  <h2>Total price: ₹{{ "{:,}".format(booking.price) }}</h2>
+  <h2>Advance to pay: ₹{{ "{:,}".format(booking.advance_amount) }} ({{ booking.advance_percentage }}%)</h2>
+  <p><strong>Payment status:</strong> {{ booking.payment_status }}</p>
+  <p class="hint">Online payment and verified QR payment will be connected in the payment-integration stage. This booking is not payment-confirmed yet. Do not treat this page as proof of payment.</p>
+  <a class="button" href="{{ url_for('customer_dashboard') }}">View my bookings</a>
 </div>
 {% endblock %}

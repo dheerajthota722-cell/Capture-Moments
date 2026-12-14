@@ -45,7 +45,10 @@ RENDER SETTINGS
 
 PROTOTYPE LIMITATIONS
 - The six sample photographer listings and their demo password are demonstration data.
-- Booking records remain in application memory and reset when the app restarts. Photographer prices and registered-photographer availability are stored in SQLite. The booking workflow itself has been retained; persistent booking storage is a separate future update.
+- Booking records, booking status, the agreed advance percentage, and calculated advance amount are stored in SQLite and persist across app restarts.
+- Photographers can set their own advance percentage from 1% to 100%. The default is 30%. A percentage change applies only to new bookings; existing bookings keep their originally agreed percentage and amount.
+- Customer and photographer dashboards show persistent bookings and payment status. Either the booking customer or assigned photographer can cancel; the slot is then released.
+- Booking creation reserves the selected slot in the database and creates an Awaiting advance payment booking. Actual payment collection, QR generation, webhook verification, refunds and automatic confirmation are NOT connected yet; connect a payment provider before accepting real payments.
 - For a public production service, add CSRF protection, upload size limits and image validation, rate limiting, password recovery, and persistent database-backed bookings/availability/prices.
 
 
@@ -63,3 +66,13 @@ LATEST PROFILE + PORTFOLIO UPDATE
 - Both profile and portfolio images use unique filenames and an environment-configurable upload directory.
 - For Render persistence, mount a disk at /var/data and configure DATABASE_PATH=/var/data/capturemoments.db and UPLOAD_FOLDER=/var/data/uploads.
 - Image uploads are limited to 8 MB and accepted extensions are JPG, JPEG, PNG, WEBP and GIF.
+
+
+LATEST BOOKING + ADVANCE PAYMENT UPDATE
+- Added a per-photographer advance-payment setting (1–100%, default 30%) to the photographer dashboard.
+- The booking page calculates and displays the advance amount using the selected service price and that photographer's current percentage.
+- The booking record stores the total price, percentage and calculated advance amount as a snapshot. Later percentage changes do not alter existing bookings.
+- Replaced in-memory bookings with SQLite-backed booking records. Customer and photographer dashboards read bookings from the database.
+- Booking status begins as “Awaiting advance payment” and payment status begins as “Pending”. The selected time slot is reserved.
+- Customer or assigned photographer can cancel a booking; cancellation releases the slot.
+- IMPORTANT: This version does not collect money or verify payments. Do not mark a booking as paid based on a screenshot or the confirmation page. Payment gateway, dynamic QR/UPI flow and server-side payment verification are the next payment integration task.

@@ -52,6 +52,31 @@ def init_db():
             available INTEGER NOT NULL DEFAULT 1,
             UNIQUE(photographer_id, slot_date, start_time)
         )""")
+        db.execute("""CREATE TABLE IF NOT EXISTS photographer_settings (
+            photographer_id INTEGER PRIMARY KEY,
+            advance_percentage INTEGER NOT NULL DEFAULT 30
+        )""")
+        db.execute("""CREATE TABLE IF NOT EXISTS bookings (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            photographer_id INTEGER NOT NULL,
+            photographer_name TEXT NOT NULL,
+            customer_name TEXT NOT NULL,
+            customer_email TEXT NOT NULL,
+            customer_phone TEXT NOT NULL,
+            slot_date TEXT NOT NULL,
+            start_time TEXT NOT NULL,
+            end_time TEXT NOT NULL,
+            service TEXT NOT NULL,
+            total_price INTEGER NOT NULL,
+            advance_percentage INTEGER NOT NULL,
+            advance_amount INTEGER NOT NULL,
+            venue_type TEXT NOT NULL,
+            event_address TEXT NOT NULL,
+            event_notes TEXT DEFAULT '',
+            status TEXT NOT NULL DEFAULT 'Awaiting advance payment',
+            payment_status TEXT NOT NULL DEFAULT 'Pending',
+            created_at TEXT NOT NULL
+        )""")
 
 init_db()
 
@@ -127,7 +152,26 @@ def all_photographers():
     return profiles
 
 def get_photographer(photographer_id):
-    return next((p for p in all_photographers() if p["id"] == photographer_id), None)
+    photographer = next((p for p in all_photographers() if p["id"] == photographer_id), None)
+    if photographer:
+        with get_db() as db:
+            setting = db.execute("SELECT advance_percentage FROM photographer_settings WHERE photographer_id=?", (photographer_id,)).fetchone()
+        photographer["advance_percentage"] = setting["advance_percentage"] if setting else 30
+    return photographer
+
+def fetch_bookings(where="", params=()):
+    sql = "SELECT * FROM bookings"
+    if where:
+        sql += " WHERE " + where
+    sql += " ORDER BY id DESC"
+    with get_db() as db:
+        rows = db.execute(sql, params).fetchall()
+    result = []
+    for row in rows:
+        item = dict(row)
+        item.update(id=row["id"], date=row["slot_date"], start=row["start_time"], end=row["end_time"], price=row["total_price"])
+        result.append(item)
+    return result
 
 def login_required(role=None):
     def decorator(view):
@@ -201,8 +245,6 @@ photographers = [
     }
 ]
 
-bookings = []
-next_booking_id = 1
 
 
 @app.route("/")
@@ -293,7 +335,7 @@ def logout():
 @app.route("/customer-dashboard")
 @login_required("customer")
 def customer_dashboard():
-    mine = [b for b in bookings if b.get("customer_email", "").lower() == session.get("email", "").lower()]
+    mine = fetch_bookings("lower(customer_email)=lower(?)", (session.get("email", ""),))
     return render_template("customer_dashboard.html", bookings=mine)
 
 @app.route("/discover")
@@ -328,7 +370,6 @@ def photographer_detail(photographer_id):
 @app.route("/book/<int:photographer_id>", methods=["GET", "POST"])
 @login_required("customer")
 def book(photographer_id):
-    global next_booking_id
     photographer = get_photographer(photographer_id)
     if not photographer:
         flash("Photographer not found.", "error")
@@ -340,12 +381,11 @@ def book(photographer_id):
         venue_type = request.form.get("venue_type", "")
         event_address = request.form.get("event_address", "").strip()
         event_notes = request.form.get("event_notes", "").strip()
-        customer_name = request.form.get("customer_name", "").strip()
-        customer_email = request.form.get("customer_email", "").strip()
+        customer = session.get("name", "")
+        customer_email = session.get("email", "")
         customer_phone = request.form.get("customer_phone", "").strip()
-        slot = next((s for s in photographer["slots"] if s["date"] == selected_date and s["start"] == selected_start), None)
-
-        if not all([selected_date, selected_start, service, venue_type, event_address, customer_name, customer_email, customer_phone]):
+        slot = next((item for item in photographer["slots"] if item["date"] == selected_date and item["start"] == selected_start), None)
+        if not all([selected_date, selected_start, service, venue_type, event_address, customer, customer_email, customer_phone]):
             flash("Please complete all required fields.", "error")
             return redirect(url_for("book", photographer_id=photographer_id))
         if not slot or not slot["available"]:
@@ -354,31 +394,32 @@ def book(photographer_id):
         if service not in photographer["services"]:
             flash("Please select a valid service.", "error")
             return redirect(url_for("book", photographer_id=photographer_id))
-
-        slot["available"] = False
-        with get_db() as db:
-            db.execute("UPDATE photographer_availability SET available=0 WHERE photographer_id=? AND slot_date=? AND start_time=?",
-                       (photographer_id, selected_date, selected_start))
-            if photographer.get("account_id"):
-                db.execute("UPDATE photographer_accounts SET slots=? WHERE id=?",
-                           (json.dumps(photographer["slots"]), photographer["account_id"]))
-        booking = {
-            "id": next_booking_id, "photographer_id": photographer_id,
-            "photographer_name": photographer["name"], "customer_name": customer_name,
-            "customer_email": customer_email, "customer_phone": customer_phone,
-            "date": selected_date, "start": slot["start"], "end": slot["end"],
-            "service": service, "price": photographer["services"][service],
-            "venue_type": venue_type, "event_address": event_address,
-            "event_notes": event_notes, "status": "Confirmed",
-            "created_at": datetime.now().isoformat(timespec="seconds")
-        }
-        bookings.append(booking)
-        next_booking_id += 1
+        total = int(photographer["services"][service])
+        percentage = int(photographer.get("advance_percentage", 30))
+        advance = (total * percentage + 99) // 100
+        try:
+            with get_db() as db:
+                db.execute("BEGIN IMMEDIATE")
+                existing = db.execute("SELECT available FROM photographer_availability WHERE photographer_id=? AND slot_date=? AND start_time=?", (photographer_id, selected_date, selected_start)).fetchone()
+                if existing and not existing["available"]:
+                    raise ValueError("This slot has just been booked. Please choose another.")
+                if existing:
+                    update_result = db.execute("UPDATE photographer_availability SET available=0 WHERE photographer_id=? AND slot_date=? AND start_time=? AND available=1", (photographer_id, selected_date, selected_start))
+                    if update_result.rowcount != 1:
+                        raise ValueError("This slot has just been booked. Please choose another.")
+                else:
+                    db.execute("INSERT INTO photographer_availability(photographer_id,slot_date,start_time,end_time,available) VALUES(?,?,?,?,0)", (photographer_id, selected_date, selected_start, slot["end"]))
+                cur = db.execute("""INSERT INTO bookings(photographer_id,photographer_name,customer_name,customer_email,customer_phone,slot_date,start_time,end_time,service,total_price,advance_percentage,advance_amount,venue_type,event_address,event_notes,status,payment_status,created_at)
+                    VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                    (photographer_id, photographer["name"], customer, customer_email, customer_phone, selected_date, selected_start, slot["end"], service, total, percentage, advance, venue_type, event_address, event_notes, "Awaiting advance payment", "Pending", datetime.now().isoformat(timespec="seconds")))
+                booking_id = cur.lastrowid
+        except ValueError as exc:
+            flash(str(exc), "error")
+            return redirect(url_for("book", photographer_id=photographer_id))
+        booking = fetch_bookings("id=?", (booking_id,))[0]
         return render_template("confirmation.html", booking=booking)
-
-    available_slots = [s for s in photographer["slots"] if s["available"]]
+    available_slots = [item for item in photographer["slots"] if item["available"]]
     return render_template("book.html", photographer=photographer, slots=available_slots)
-
 
 @app.route("/photographer-dashboard/<int:photographer_id>")
 @login_required("photographer")
@@ -390,7 +431,7 @@ def photographer_dashboard(photographer_id):
     if not photographer:
         flash("Photographer not found.", "error")
         return redirect(url_for("login_choice"))
-    own_bookings = [b for b in bookings if b["photographer_id"] == photographer_id]
+    own_bookings = fetch_bookings("photographer_id=?", (photographer_id,))
     account = None
     if session.get("photographer_account_id"):
         with get_db() as db:
@@ -592,6 +633,48 @@ def add_availability(photographer_id):
     else:
         flash("Those availability slots already exist. No duplicates were added.", "error")
     return redirect(url_for("photographer_dashboard", photographer_id=photographer_id))
+
+
+@app.route("/photographer-dashboard/<int:photographer_id>/advance", methods=["POST"])
+@login_required("photographer")
+def update_advance_percentage(photographer_id):
+    if session.get("photographer_id") != photographer_id:
+        flash("You can only edit your own payment settings.", "error")
+        return redirect(url_for("login_choice"))
+    try:
+        percentage = int(request.form.get("advance_percentage", "30"))
+        if percentage < 1 or percentage > 100:
+            raise ValueError
+    except ValueError:
+        flash("Advance percentage must be a whole number between 1 and 100.", "error")
+        return redirect(url_for("photographer_dashboard", photographer_id=photographer_id))
+    with get_db() as db:
+        db.execute("INSERT INTO photographer_settings(photographer_id,advance_percentage) VALUES(?,?) ON CONFLICT(photographer_id) DO UPDATE SET advance_percentage=excluded.advance_percentage", (photographer_id, percentage))
+    flash(f"Advance payment updated to {percentage}% for new bookings. Existing bookings are unchanged.", "success")
+    return redirect(url_for("photographer_dashboard", photographer_id=photographer_id))
+
+@app.route("/booking/<int:booking_id>/cancel", methods=["POST"])
+@login_required()
+def cancel_booking(booking_id):
+    with get_db() as db:
+        booking = db.execute("SELECT * FROM bookings WHERE id=?", (booking_id,)).fetchone()
+        if not booking:
+            flash("Booking not found.", "error")
+            return redirect(url_for("customer_dashboard" if session.get("role") == "customer" else "login_choice"))
+        is_customer = session.get("role") == "customer" and booking["customer_email"].lower() == session.get("email", "").lower()
+        is_photographer = session.get("role") == "photographer" and booking["photographer_id"] == session.get("photographer_id")
+        if not (is_customer or is_photographer):
+            flash("You are not allowed to cancel this booking.", "error")
+            return redirect(url_for("login_choice"))
+        if booking["status"] == "Cancelled":
+            flash("This booking is already cancelled.", "error")
+        else:
+            db.execute("UPDATE bookings SET status='Cancelled' WHERE id=?", (booking_id,))
+            db.execute("UPDATE photographer_availability SET available=1 WHERE photographer_id=? AND slot_date=? AND start_time=?", (booking["photographer_id"], booking["slot_date"], booking["start_time"]))
+            flash("Booking cancelled. The time slot is available again.", "success")
+    if session.get("role") == "photographer":
+        return redirect(url_for("photographer_dashboard", photographer_id=session["photographer_id"]))
+    return redirect(url_for("customer_dashboard"))
 
 @app.route("/photographer-dashboard/<int:photographer_id>/prices", methods=["POST"])
 @login_required("photographer")

@@ -4,8 +4,8 @@
 <h1>{{ photographer.name }}</h1>
 <p>Select an available slot, service and event location.</p>
 <form class="form" method="post">
-  <label>Your name<input name="customer_name" required></label>
-  <label>Email address<input type="email" name="customer_email" required></label>
+  <label>Your name<input value="{{ session.get('name') }}" readonly></label>
+  <label>Email address<input type="email" value="{{ session.get('email') }}" readonly></label>
   <label>Phone number<input name="customer_phone" required></label>
   <label>Photography service
     <select name="service" id="service" required>
@@ -15,7 +15,8 @@
       {% endfor %}
     </select>
   </label>
-  <p class="price-preview" id="price-preview">Choose a service to see its price.</p>
+  <p class="price-preview" id="price-preview">Choose a service to see its price and advance amount.</p>
+  <p class="hint">Photographer advance setting: {{ photographer.advance_percentage }}% of the total service price.</p>
   <label>Available date and time
     <select name="slot_choice" id="slot_choice" required>
       <option value="">Choose an available slot</option>
@@ -44,9 +45,13 @@ const service = document.getElementById("service");
 const preview = document.getElementById("price-preview");
 service.addEventListener("change", () => {
   const option = service.options[service.selectedIndex];
-  preview.textContent = option.dataset.price
-    ? "Service price: ₹" + Number(option.dataset.price).toLocaleString("en-IN")
-    : "Choose a service to see its price.";
+  if (option.dataset.price) {
+    const total = Number(option.dataset.price);
+    const advance = Math.ceil(total * {{ photographer.advance_percentage }} / 100);
+    preview.textContent = "Total: ₹" + total.toLocaleString("en-IN") + " · Advance ({{ photographer.advance_percentage }}%): ₹" + advance.toLocaleString("en-IN");
+  } else {
+    preview.textContent = "Choose a service to see its price and advance amount.";
+  }
 });
 document.getElementById("slot_choice").addEventListener("change", function () {
   const option = this.options[this.selectedIndex];
