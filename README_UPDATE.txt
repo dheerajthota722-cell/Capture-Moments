@@ -7,6 +7,7 @@ FEATURES
 - Existing six demo photographer logins remain supported with their original shared demo password.
 - Registered photographers can edit their name, bio, phone, location and specialization.
 - Registered photographers can upload and delete portfolio images.
+- Photographer service prices are saved in SQLite and restored on later dashboard visits, including for the original demo profiles.
 - Existing photographer discovery, profile, booking, confirmation, price and availability routes are retained.
 - Customer and photographer account details are stored in SQLite; passwords are hashed.
 
@@ -42,5 +43,5 @@ RENDER SETTINGS
 
 PROTOTYPE LIMITATIONS
 - The six sample photographer listings and their demo password are demonstration data.
-- Booking records, sample photographer availability and sample prices remain in application memory and reset when the app restarts. The booking workflow itself has been retained; persistent booking storage is a separate future update.
+- Booking records remain in application memory and reset when the app restarts. Photographer prices and registered-photographer availability are stored in SQLite. The booking workflow itself has been retained; persistent booking storage is a separate future update.
 - For a public production service, add CSRF protection, upload size limits and image validation, rate limiting, password recovery, and persistent database-backed bookings/availability/prices.

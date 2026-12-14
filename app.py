@@ -37,6 +37,11 @@ def init_db():
         columns = {row['name'] for row in db.execute('PRAGMA table_info(photographer_accounts)').fetchall()}
         if 'slots' not in columns:
             db.execute("ALTER TABLE photographer_accounts ADD COLUMN slots TEXT DEFAULT '[]'")
+        # Prices are stored separately so they persist for both registered and demo profiles.
+        db.execute("""CREATE TABLE IF NOT EXISTS photographer_prices (
+            photographer_id INTEGER PRIMARY KEY,
+            services TEXT NOT NULL DEFAULT '{}'
+        )""")
 
 init_db()
 
@@ -57,8 +62,20 @@ def registered_photographers():
             "slots": json.loads(row["slots"] or "[]")})
     return result
 
+def apply_saved_prices(profiles):
+    """Overlay database-saved service prices on photographer profile data."""
+    with get_db() as db:
+        rows = db.execute("SELECT photographer_id, services FROM photographer_prices").fetchall()
+    saved = {row["photographer_id"]: json.loads(row["services"] or "{}") for row in rows}
+    for profile in profiles:
+        profile["services"].update(saved.get(profile["id"], {}))
+    return profiles
+
 def all_photographers():
-    return photographers + registered_photographers()
+    # Copy demo profiles so request-specific changes never mutate global data.
+    import copy
+    profiles = copy.deepcopy(photographers) + registered_photographers()
+    return apply_saved_prices(profiles)
 
 def get_photographer(photographer_id):
     return next((p for p in all_photographers() if p["id"] == photographer_id), None)
@@ -471,22 +488,35 @@ def update_prices(photographer_id):
     if session.get("photographer_id") != photographer_id:
         flash("You can only edit your own account.", "error")
         return redirect(url_for("login_choice"))
+
     photographer = get_photographer(photographer_id)
     if not photographer:
         flash("Photographer not found.", "error")
         return redirect(url_for("home"))
-    for service in photographer["services"]:
-        raw_price = request.form.get(service)
-        if raw_price:
-            try:
-                price = int(raw_price)
-                if price < 0:
-                    raise ValueError
-                photographer["services"][service] = price
-            except ValueError:
-                flash(f"Enter a valid price for {service}.", "error")
-                return redirect(url_for("photographer_dashboard", photographer_id=photographer_id))
-    flash("Prices updated.", "success")
+
+    updated_services = dict(photographer["services"])
+    for service in updated_services:
+        raw_price = request.form.get(service, "").strip()
+        if not raw_price:
+            continue
+        try:
+            # Accept whole-number prices only; prevent negative or invalid values.
+            price = int(raw_price)
+            if price < 0:
+                raise ValueError
+            updated_services[service] = price
+        except ValueError:
+            flash(f"Enter a valid non-negative whole-number price for {service}.", "error")
+            return redirect(url_for("photographer_dashboard", photographer_id=photographer_id))
+
+    # Save prices for every profile type (registered and original demo accounts).
+    with get_db() as db:
+        db.execute(
+            "INSERT INTO photographer_prices(photographer_id, services) VALUES(?, ?) "
+            "ON CONFLICT(photographer_id) DO UPDATE SET services=excluded.services",
+            (photographer_id, json.dumps(updated_services))
+        )
+    flash("Prices saved successfully.", "success")
     return redirect(url_for("photographer_dashboard", photographer_id=photographer_id))
 
 
