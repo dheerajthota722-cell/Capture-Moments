@@ -98,28 +98,42 @@ init_db()
 
 
 def send_email(to_email, subject, body):
-    """Send email when SMTP is configured. Returns False when unavailable."""
-    host = os.environ.get("SMTP_HOST")
-    username = os.environ.get("SMTP_USERNAME")
-    password = os.environ.get("SMTP_PASSWORD")
-    sender = os.environ.get("SMTP_FROM", username or "")
+    """Send email using Render environment variables; supports TLS and SSL SMTP."""
+    host = os.environ.get("SMTP_HOST", "").strip()
+    username = os.environ.get("SMTP_USERNAME", "").strip()
+    password = os.environ.get("SMTP_PASSWORD", "")
+    sender = os.environ.get("SMTP_FROM", username).strip()
     if not all([host, username, password, sender, to_email]):
-        app.logger.warning("Email not sent: SMTP settings are incomplete.")
+        missing = [key for key, value in {
+            "SMTP_HOST": host, "SMTP_USERNAME": username,
+            "SMTP_PASSWORD": password, "SMTP_FROM": sender
+        }.items() if not value]
+        app.logger.error("Email not sent; missing Render environment variables: %s", ", ".join(missing))
         return False
+
     message = EmailMessage()
     message["Subject"] = subject
     message["From"] = sender
     message["To"] = to_email
     message.set_content(body)
     port = int(os.environ.get("SMTP_PORT", "587"))
+    security = os.environ.get("SMTP_SECURITY", "starttls").strip().lower()
     try:
-        with smtplib.SMTP(host, port, timeout=15) as server:
-            server.starttls()
-            server.login(username, password)
-            server.send_message(message)
+        if security == "ssl" or port == 465:
+            with smtplib.SMTP_SSL(host, port, timeout=20) as server:
+                server.login(username, password)
+                server.send_message(message)
+        else:
+            with smtplib.SMTP(host, port, timeout=20) as server:
+                server.ehlo()
+                if security != "none":
+                    server.starttls()
+                    server.ehlo()
+                server.login(username, password)
+                server.send_message(message)
         return True
-    except Exception:
-        app.logger.exception("Email delivery failed")
+    except Exception as exc:
+        app.logger.exception("Email delivery failed (%s): %s", type(exc).__name__, exc)
         return False
 
 
@@ -322,10 +336,18 @@ photographers = [
 
 @app.route("/")
 def index():
+    """Send each signed-in role to its own landing page, repairing stale photographer IDs."""
     if session.get("role") == "customer":
         return redirect(url_for("home"))
     if session.get("role") == "photographer":
-        return redirect(url_for("photographer_dashboard", photographer_id=session["photographer_id"]))
+        if session.get("photographer_account_id"):
+            canonical_id = 100000 + int(session["photographer_account_id"])
+            session["photographer_id"] = canonical_id
+            return redirect(url_for("photographer_dashboard", photographer_id=canonical_id))
+        if session.get("demo_account") and session.get("photographer_id"):
+            return redirect(url_for("photographer_dashboard", photographer_id=int(session["photographer_id"])))
+        session.clear()
+        flash("Your photographer session has expired. Please log in again.", "error")
     return redirect(url_for("login_choice"))
 
 @app.route("/login")
@@ -564,12 +586,28 @@ def book(photographer_id):
 @app.route("/photographer-dashboard/<int:photographer_id>")
 @login_required("photographer")
 def photographer_dashboard(photographer_id):
-    if session.get("photographer_id") != photographer_id:
-        flash("You can only access your own photographer dashboard.", "error")
+    # Registered photographer IDs are namespaced as 100000 + database account ID.
+    # Rebuild the canonical ID from the authenticated account to recover old/stale sessions.
+    if session.get("photographer_account_id"):
+        canonical_id = 100000 + int(session["photographer_account_id"])
+        if photographer_id != canonical_id:
+            session["photographer_id"] = canonical_id
+            return redirect(url_for("photographer_dashboard", photographer_id=canonical_id))
+        photographer_id = canonical_id
+    elif session.get("demo_account"):
+        if int(session.get("photographer_id", -1)) != photographer_id:
+            flash("You can only access your own photographer dashboard.", "error")
+            return redirect(url_for("login_choice"))
+    else:
+        session.clear()
+        flash("Please log in again to open your photographer dashboard.", "error")
         return redirect(url_for("login_choice"))
+
     photographer = get_photographer(photographer_id)
     if not photographer:
-        flash("Photographer not found.", "error")
+        # A registered account must still exist in the current database.
+        session.clear()
+        flash("We could not find this photographer account in the current database. Please log in again or contact support.", "error")
         return redirect(url_for("login_choice"))
     own_bookings = fetch_bookings("photographer_id=?", (photographer_id,))
     account = None

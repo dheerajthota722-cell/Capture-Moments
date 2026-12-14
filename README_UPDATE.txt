@@ -97,3 +97,20 @@ LATEST SECURITY + BOOKING NOTIFICATION UPDATE
 - When a booking request is created, an in-app notification is stored for both customer and photographer with the booking reference, service, date/time, contact details and advance amount. If SMTP is configured, the same notifications are also emailed.
 - Since payment verification is not integrated yet, notifications accurately say “Awaiting advance payment”; they do not claim that the booking is payment-confirmed.
 - Customer and photographer dashboards display the latest 20 in-app notifications.
+
+
+LATEST FIX - DECEMBER 14, 2026
+- Fixed the site brand/home link so it routes through the role-aware landing route instead of sending every signed-in user to the customer-only discovery page.
+- Photographer dashboard now rebuilds the registered photographer's public ID from the authenticated database account ID. This repairs stale/mismatched photographer IDs in existing sessions and prevents the false “Photographer not found” error when the account still exists.
+- If the authenticated photographer account genuinely does not exist in the active database, the session is cleared and the user is asked to log in again instead of showing a misleading dashboard error.
+- SMTP delivery now supports STARTTLS (port 587) and SSL (port 465), and logs the exact missing environment-variable names or SMTP failure in Render logs.
+
+RENDER EMAIL SETTINGS
+For Gmail SMTP, create a Google App Password and set these Render environment variables (never put the password in source code):
+  SMTP_HOST=smtp.gmail.com
+  SMTP_PORT=587
+  SMTP_SECURITY=starttls
+  SMTP_USERNAME=your-sender@gmail.com
+  SMTP_PASSWORD=your-16-character-google-app-password
+  SMTP_FROM=your-sender@gmail.com
+After saving variables, manually redeploy/restart the Render service. For SSL instead, use SMTP_PORT=465 and SMTP_SECURITY=ssl. Email OTP cannot be delivered until a valid SMTP provider and credentials are configured.
