@@ -16,10 +16,14 @@
 <div class="availability-mode"><label class="mode-choice-label"><input type="radio" name="availability_mode" value="single" checked onchange="toggleAvailabilityMode()"> Single date</label><label class="mode-choice-label"><input type="radio" name="availability_mode" value="recurring" onchange="toggleAvailabilityMode()"> Multiple weekdays</label></div>
 <div id="single-date-fields"><label>Date<input type="date" name="date" required></label></div>
 <div id="recurring-fields" hidden>
-<label>Repeat on these days</label><div class="weekday-picker">{% for day in [('0','Mon'),('1','Tue'),('2','Wed'),('3','Thu'),('4','Fri'),('5','Sat'),('6','Sun')] %}<label><input type="checkbox" name="weekdays" value="{{ day[0] }}">{{ day[1] }}</label>{% endfor %}</div>
-<label>From date<input type="date" name="from_date"></label><label>Until date<input type="date" name="until_date"></label><p class="hint">The selected weekdays will receive the same time slot throughout this date range (maximum one year).</p>
+<label for="availability-month">Choose month and year</label>
+<input id="availability-month" type="month" name="availability_month">
+<p class="hint">Select the exact dates you are available in this month.</p>
+<div id="month-calendar" class="month-calendar" aria-label="Select available dates"></div>
+<div id="selected-date-inputs"></div>
+<p id="selected-date-summary" class="selected-date-summary">No dates selected.</p>
 </div>
-<label>Start time<input type="time" name="start" required></label><label>End time<input type="time" name="end" required></label><button type="submit">Save availability</button>
+<label>Start time<input id="start-time" type="time" name="start" required></label><label>End time<input id="end-time" type="time" name="end" required></label><button type="submit">Save availability</button>
 </form></section></div>
 <section class="panel"><h2>Availability calendar</h2>{% for slot in photographer.slots %}<p>{{ slot.date }} · {{ slot.start }}–{{ slot.end }} — {% if slot.available %}<span class="available">Available</span>{% else %}<span class="unavailable">Booked</span>{% endif %}</p>{% else %}<p>No availability added yet.</p>{% endfor %}</section>
 <section class="panel"><h2>Bookings</h2>{% for b in bookings %}<p><strong>CM-{{ "%05d"|format(b.id) }}</strong> · {{ b.customer_name }} · {{ b.service }} · {{ b.date }} {{ b.start }} · ₹{{ "{:,}".format(b.price) }}</p>{% else %}<p>No bookings yet.</p>{% endfor %}</section>
@@ -31,9 +35,44 @@ function toggleAvailabilityMode() {
   singleFields.hidden = recurring;
   recurringFields.hidden = !recurring;
   singleFields.querySelector('input').required = !recurring;
-  recurringFields.querySelector('input[name="from_date"]').required = recurring;
-  recurringFields.querySelector('input[name="until_date"]').required = recurring;
-  recurringFields.querySelectorAll('input[name="weekdays"]').forEach(input => input.required = false);
+  document.getElementById('availability-month').required = recurring;
 }
+const monthInput = document.getElementById('availability-month');
+const calendar = document.getElementById('month-calendar');
+const selectedInputs = document.getElementById('selected-date-inputs');
+const summary = document.getElementById('selected-date-summary');
+const selectedDates = new Set();
+function updateSelectedDates() {
+  selectedInputs.innerHTML = '';
+  const dates = [...selectedDates].sort();
+  dates.forEach(value => {
+    const input = document.createElement('input');
+    input.type = 'hidden'; input.name = 'selected_dates'; input.value = value;
+    selectedInputs.appendChild(input);
+  });
+  summary.textContent = dates.length ? `${dates.length} date(s) selected: ${dates.join(', ')}` : 'No dates selected.';
+}
+function renderMonthCalendar() {
+  if (!monthInput.value) { calendar.innerHTML = ''; return; }
+  const [year, month] = monthInput.value.split('-').map(Number);
+  const offset = (new Date(year, month - 1, 1).getDay() + 6) % 7;
+  const count = new Date(year, month, 0).getDate();
+  calendar.innerHTML = ['Mon','Tue','Wed','Thu','Fri','Sat','Sun'].map(d => `<div class="calendar-weekday">${d}</div>`).join('');
+  for (let i=0; i<offset; i++) calendar.insertAdjacentHTML('beforeend','<span class="calendar-empty"></span>');
+  for (let day=1; day<=count; day++) {
+    const value = `${year}-${String(month).padStart(2,'0')}-${String(day).padStart(2,'0')}`;
+    const button = document.createElement('button');
+    button.type='button'; button.className='calendar-day'+(selectedDates.has(value)?' selected':'');
+    button.textContent=day; button.setAttribute('aria-pressed',selectedDates.has(value)?'true':'false');
+    button.addEventListener('click',()=>{ if(selectedDates.has(value)) selectedDates.delete(value); else selectedDates.add(value); renderMonthCalendar(); updateSelectedDates(); });
+    calendar.appendChild(button);
+  }
+  updateSelectedDates();
+}
+monthInput.addEventListener('change',()=>{
+  const prefix=monthInput.value;
+  for(const value of [...selectedDates]) if(!value.startsWith(prefix)) selectedDates.delete(value);
+  renderMonthCalendar();
+});
 </script>
 {% endblock %}

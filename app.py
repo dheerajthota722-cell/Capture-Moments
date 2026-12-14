@@ -551,23 +551,18 @@ def add_availability(photographer_id):
         if not start or not end or start >= end:
             raise ValueError
         if mode == "recurring":
-            weekdays = {int(day) for day in request.form.getlist("weekdays")}
-            from_date = date.fromisoformat(request.form.get("from_date", ""))
-            until_date = date.fromisoformat(request.form.get("until_date", ""))
-            if not weekdays or until_date < from_date:
+            raw_dates = request.form.getlist("selected_dates")
+            selected_month = request.form.get("availability_month", "")
+            if not raw_dates or not selected_month:
                 raise ValueError
-            if (until_date - from_date).days > 366:
+            year, month = (int(part) for part in selected_month.split("-", 1))
+            dates = sorted({date.fromisoformat(value).isoformat() for value in raw_dates})
+            if any((date.fromisoformat(value).year, date.fromisoformat(value).month) != (year, month) for value in dates):
                 raise ValueError
-            dates = []
-            current = from_date
-            while current <= until_date:
-                if current.weekday() in weekdays:
-                    dates.append(current.isoformat())
-                current = date.fromordinal(current.toordinal() + 1)
         else:
             dates = [date.fromisoformat(request.form.get("date", "")).isoformat()]
     except (ValueError, TypeError):
-        flash("Choose valid date(s), weekdays and a start time earlier than the end time. Recurring ranges must be within one year.", "error")
+        flash("Choose a month, select at least one date in that month, and enter a valid start and end time.", "error")
         return redirect(url_for("photographer_dashboard", photographer_id=photographer_id))
 
     added = 0

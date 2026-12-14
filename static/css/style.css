@@ -41,3 +41,18 @@
 
 /* Photographer profile-photo controls */
 .dashboard-profile-photo{margin:10px 0 16px}.dashboard-profile-photo img,.dashboard-profile-photo .profile-photo-placeholder{width:118px;height:118px;border-radius:50%;object-fit:cover;border:5px solid #f0e5df;box-shadow:0 5px 18px rgba(48,36,59,.12)}.profile-photo-placeholder{display:grid;place-items:center;background:#eee4df;color:#806a70;font-weight:700;font-size:32px}.avatar-placeholder{display:grid;place-items:center;background:#e9ded9;color:#806a70;font-size:38px;font-weight:700}.profile-photo-form{margin-bottom:12px}.button-danger{background:#9a4c52}.button-danger:hover{background:#7e3940}.gallery img{display:block;min-width:0}.portfolio-grid{grid-template-columns:repeat(auto-fit,minmax(150px,1fr))}
+
+/* Dashboard refinements */
+.dashboard-profile-photo{width:132px;max-width:100%}
+.dashboard-profile-photo img,.dashboard-profile-photo .profile-photo-placeholder{display:flex;width:118px;height:118px;max-width:100%;align-items:center;justify-content:center;text-align:center;padding:12px;font-size:15px;line-height:1.25;overflow-wrap:anywhere}
+.profile-photo-placeholder{font-weight:700}
+.dashboard-profile-photo img{display:block;padding:0}
+.gallery{grid-template-columns:repeat(auto-fill,minmax(150px,210px));align-items:start}
+.gallery img{width:100%;height:155px;max-width:210px;object-fit:cover}
+.month-calendar{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:7px;margin:12px 0;padding:12px;border:1px solid var(--line);border-radius:13px;background:#fff}
+.calendar-weekday{text-align:center;color:#817780;font-size:11px;font-weight:700;padding:5px 0}
+.calendar-empty{min-height:38px}
+.calendar-day{min-width:0;min-height:38px;padding:6px;border:1px solid #e6dcd8;border-radius:9px;background:#fffaf6;color:var(--ink);font-size:13px}
+.calendar-day.selected{background:var(--plum2);color:#fff;border-color:var(--plum2)}
+.selected-date-summary{margin:4px 0 12px;color:#76535d;font-size:12px;font-weight:700;overflow-wrap:anywhere}
+@media(max-width:430px){.month-calendar{gap:4px;padding:8px}.calendar-day{min-height:34px;padding:4px;font-size:12px}.gallery{grid-template-columns:repeat(2,minmax(0,1fr))}.gallery img{height:135px}}
