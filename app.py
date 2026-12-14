@@ -3,11 +3,16 @@ import os
 import sqlite3
 from functools import wraps
 from werkzeug.security import generate_password_hash, check_password_hash
+from werkzeug.utils import secure_filename
+import uuid
 from flask import Flask, render_template, request, redirect, url_for, flash, session
 
 app = Flask(__name__)
 app.secret_key = os.environ.get("SECRET_KEY", "dev-only-change-this-secret-key")
 DATABASE = os.environ.get("DATABASE_PATH", os.path.join(os.path.dirname(__file__), "capturemoments.db"))
+UPLOAD_FOLDER = os.path.join(os.path.dirname(__file__), "static", "uploads")
+os.makedirs(UPLOAD_FOLDER, exist_ok=True)
+ALLOWED_EXTENSIONS = {"png", "jpg", "jpeg", "webp", "gif"}
 
 def get_db():
     connection = sqlite3.connect(DATABASE)
@@ -17,13 +22,41 @@ def get_db():
 def init_db():
     with get_db() as db:
         db.execute("""CREATE TABLE IF NOT EXISTS customers (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            name TEXT NOT NULL,
-            email TEXT NOT NULL UNIQUE,
-            password_hash TEXT NOT NULL
+            id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL,
+            email TEXT NOT NULL UNIQUE, password_hash TEXT NOT NULL
+        )""")
+        db.execute("""CREATE TABLE IF NOT EXISTS photographer_accounts (
+            id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL,
+            email TEXT NOT NULL UNIQUE, password_hash TEXT NOT NULL,
+            bio TEXT DEFAULT '', phone TEXT DEFAULT '', location TEXT DEFAULT '',
+            specialization TEXT DEFAULT '', photo TEXT DEFAULT '', portfolio TEXT DEFAULT '[]'
         )""")
 
 init_db()
+
+def allowed_file(filename):
+    return "." in filename and filename.rsplit(".", 1)[1].lower() in ALLOWED_EXTENSIONS
+
+def registered_photographers():
+    import json
+    with get_db() as db:
+        rows = db.execute("SELECT * FROM photographer_accounts ORDER BY id DESC").fetchall()
+    result = []
+    for row in rows:
+        result.append({"id": 100000 + row["id"], "account_id": row["id"], "name": row["name"],
+            "email": row["email"], "area": row["location"] or "Not specified", "rating": "New",
+            "reviews": 0, "experience": "New photographer", "about": row["bio"],
+            "photo": row["photo"] or "https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=600&h=600&fit=crop",
+            "portfolio": json.loads(row["portfolio"] or "[]"),
+            "services": {x: 0 for x in (row["specialization"].split(",") if row["specialization"] else ["Wedding"])},
+            "slots": []})
+    return result
+
+def all_photographers():
+    return photographers + registered_photographers()
+
+def get_photographer(photographer_id):
+    return next((p for p in all_photographers() if p["id"] == photographer_id), None)
 
 def login_required(role=None):
     def decorator(view):
@@ -101,10 +134,6 @@ bookings = []
 next_booking_id = 1
 
 
-def get_photographer(photographer_id):
-    return next((p for p in photographers if p["id"] == photographer_id), None)
-
-
 @app.route("/")
 def index():
     if session.get("role") == "customer":
@@ -160,12 +189,27 @@ def photographer_login():
         email = request.form.get("email", "").strip().lower()
         password = request.form.get("password", "")
         photographer = next((p for p in photographers if p["email"] == email), None)
+        photographer_account_id = None
         if photographer and password == "Capture@123":
+            photographer_id = photographer["id"]
+        else:
+            with get_db() as db:
+                account = db.execute("SELECT * FROM photographer_accounts WHERE email=?", (email,)).fetchone()
+            photographer = None
+            if account and check_password_hash(account["password_hash"], password):
+                photographer_id = 100000 + account["id"]
+                photographer_account_id = account["id"]
+                photographer = {"id": photographer_id, "name": account["name"]}
+            else:
+                photographer_id = None
+        if photographer:
             session.clear()
-            session.update(user_id=photographer["id"], photographer_id=photographer["id"],
+            session.update(user_id=photographer_id, photographer_id=photographer_id,
                            name=photographer["name"], email=email, role="photographer")
+            if photographer_account_id:
+                session["photographer_account_id"] = photographer_account_id
             flash("Photographer login successful.", "success")
-            return redirect(url_for("photographer_dashboard", photographer_id=photographer["id"]))
+            return redirect(url_for("photographer_dashboard", photographer_id=photographer_id))
         flash("Incorrect photographer email or password.", "error")
     return render_template("login.html", account_type="Photographer", register=False)
 
@@ -174,6 +218,12 @@ def logout():
     session.clear()
     flash("You have been logged out.", "success")
     return redirect(url_for("login_choice"))
+
+@app.route("/customer-dashboard")
+@login_required("customer")
+def customer_dashboard():
+    mine = [b for b in bookings if b.get("customer_email", "").lower() == session.get("email", "").lower()]
+    return render_template("customer_dashboard.html", bookings=mine)
 
 @app.route("/discover")
 @login_required("customer")
@@ -185,9 +235,9 @@ def home():
     service = request.args.get("service", "").strip()
 
     if mode == "nearby":
-        results = [p for p in photographers if area.lower() in p["area"].lower()] if area else []
+        results = [p for p in all_photographers() if area.lower() in p["area"].lower()] if area else []
     else:
-        results = photographers[:]
+        results = all_photographers()
 
     if service:
         results = [p for p in results if service in p["services"]]
@@ -264,8 +314,114 @@ def photographer_dashboard(photographer_id):
         flash("Photographer not found.", "error")
         return redirect(url_for("login_choice"))
     own_bookings = [b for b in bookings if b["photographer_id"] == photographer_id]
-    return render_template("photographer_dashboard.html", photographer=photographer, bookings=own_bookings)
+    account = None
+    if session.get("photographer_account_id"):
+        with get_db() as db:
+            account = db.execute("SELECT * FROM photographer_accounts WHERE id=?", (session["photographer_account_id"],)).fetchone()
+    return render_template("photographer_dashboard.html", photographer=photographer, bookings=own_bookings, account=account)
 
+
+@app.route("/register/photographer", methods=["GET", "POST"])
+def photographer_register():
+    if request.method == "POST":
+        name = request.form.get("name", "").strip()
+        email = request.form.get("email", "").strip().lower()
+        password = request.form.get("password", "")
+        if not name or not email or len(password) < 8:
+            flash("Enter your name, a valid email and a password with at least 8 characters.", "error")
+            return render_template("photographer_register.html", step=1)
+        try:
+            with get_db() as db:
+                cur = db.execute("INSERT INTO photographer_accounts(name,email,password_hash) VALUES(?,?,?)",
+                    (name, email, generate_password_hash(password)))
+                account_id = cur.lastrowid
+            session.clear()
+            session.update(user_id=100000 + account_id, photographer_id=100000 + account_id,
+                           photographer_account_id=account_id, name=name, email=email,
+                           role="photographer", photographer_registration_step=2)
+            return redirect(url_for("photographer_register_profile"))
+        except sqlite3.IntegrityError:
+            flash("An account with this email already exists. Please log in.", "error")
+    return render_template("photographer_register.html", step=1)
+
+@app.route("/register/photographer/profile", methods=["GET", "POST"])
+@login_required("photographer")
+def photographer_register_profile():
+    account_id = session.get("photographer_account_id")
+    if not account_id:
+        return redirect(url_for("photographer_login"))
+    if request.method == "POST":
+        bio = request.form.get("bio", "").strip()
+        phone = request.form.get("phone", "").strip()
+        location = request.form.get("location", "").strip()
+        specialization = request.form.get("specialization", "").strip()
+        if not location or not specialization:
+            flash("Location and specialization are required.", "error")
+            return render_template("photographer_register.html", step=2)
+        with get_db() as db:
+            db.execute("UPDATE photographer_accounts SET bio=?,phone=?,location=?,specialization=? WHERE id=?",
+                       (bio, phone, location, specialization, account_id))
+        session.pop("photographer_registration_step", None)
+        flash("Your photographer profile is ready!", "success")
+        return redirect(url_for("photographer_dashboard", photographer_id=session["photographer_id"]))
+    return render_template("photographer_register.html", step=2)
+
+@app.route("/photographer-dashboard/<int:photographer_id>/profile", methods=["POST"])
+@login_required("photographer")
+def update_photographer_profile(photographer_id):
+    if session.get("photographer_id") != photographer_id or not session.get("photographer_account_id"):
+        flash("You cannot edit this profile.", "error")
+        return redirect(url_for("login_choice"))
+    with get_db() as db:
+        db.execute("UPDATE photographer_accounts SET name=?,bio=?,phone=?,location=?,specialization=? WHERE id=?",
+            (request.form.get("name", "").strip(), request.form.get("bio", "").strip(),
+             request.form.get("phone", "").strip(), request.form.get("location", "").strip(),
+             request.form.get("specialization", "").strip(), session["photographer_account_id"]))
+    session["name"] = request.form.get("name", "").strip()
+    flash("Profile updated.", "success")
+    return redirect(url_for("photographer_dashboard", photographer_id=photographer_id))
+
+@app.route("/photographer-dashboard/<int:photographer_id>/portfolio", methods=["POST"])
+@login_required("photographer")
+def upload_portfolio(photographer_id):
+    import json
+    if session.get("photographer_id") != photographer_id or not session.get("photographer_account_id"):
+        flash("You cannot edit this portfolio.", "error")
+        return redirect(url_for("login_choice"))
+    file = request.files.get("image")
+    if not file or not file.filename or not allowed_file(file.filename):
+        flash("Choose a JPG, PNG, WEBP or GIF image.", "error")
+        return redirect(url_for("photographer_dashboard", photographer_id=photographer_id))
+    filename = uuid.uuid4().hex + "_" + secure_filename(file.filename)
+    file.save(os.path.join(UPLOAD_FOLDER, filename))
+    image_url = url_for("static", filename="uploads/" + filename)
+    with get_db() as db:
+        row = db.execute("SELECT portfolio FROM photographer_accounts WHERE id=?", (session["photographer_account_id"],)).fetchone()
+        items = json.loads(row["portfolio"] or "[]")
+        items.append(image_url)
+        db.execute("UPDATE photographer_accounts SET portfolio=? WHERE id=?", (json.dumps(items), session["photographer_account_id"]))
+    flash("Portfolio image uploaded.", "success")
+    return redirect(url_for("photographer_dashboard", photographer_id=photographer_id))
+
+@app.route("/photographer-dashboard/<int:photographer_id>/portfolio/delete", methods=["POST"])
+@login_required("photographer")
+def delete_portfolio_image(photographer_id):
+    import json
+    if session.get("photographer_id") != photographer_id or not session.get("photographer_account_id"):
+        flash("You cannot edit this portfolio.", "error")
+        return redirect(url_for("login_choice"))
+    image_url = request.form.get("image", "")
+    with get_db() as db:
+        row = db.execute("SELECT portfolio FROM photographer_accounts WHERE id=?", (session["photographer_account_id"],)).fetchone()
+        items = json.loads(row["portfolio"] or "[]")
+        if image_url in items:
+            items.remove(image_url)
+            db.execute("UPDATE photographer_accounts SET portfolio=? WHERE id=?", (json.dumps(items), session["photographer_account_id"]))
+            filename = image_url.rsplit("/", 1)[-1]
+            path = os.path.join(UPLOAD_FOLDER, filename)
+            if os.path.isfile(path): os.remove(path)
+    flash("Portfolio image deleted.", "success")
+    return redirect(url_for("photographer_dashboard", photographer_id=photographer_id))
 
 @app.route("/photographer-dashboard/<int:photographer_id>/availability", methods=["POST"])
 @login_required("photographer")

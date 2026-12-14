@@ -1,42 +1,12 @@
 {% extends "base.html" %}
+{% block title %}Photographer Dashboard | CaptureMoments{% endblock %}
 {% block content %}
-<p class="eyebrow">PHOTOGRAPHER CONTROL PANEL</p>
-<h1>{{ photographer.name }}</h1>
-<div class="dashboardgrid">
-  <section class="panel">
-    <h2>Manage prices</h2>
-    <form method="post" action="{{ url_for('update_prices', photographer_id=photographer.id) }}" class="form compact">
-      {% for service, price in photographer.services.items() %}
-        <label>{{ service }} price (₹)<input type="number" min="0" name="{{ service }}" value="{{ price }}" required></label>
-      {% endfor %}
-      <button>Save prices</button>
-    </form>
-  </section>
-  <section class="panel">
-    <h2>Add available time</h2>
-    <form method="post" action="{{ url_for('add_availability', photographer_id=photographer.id) }}" class="form compact">
-      <label>Date<input type="date" name="date" required></label>
-      <label>Start time<input type="time" name="start" required></label>
-      <label>End time<input type="time" name="end" required></label>
-      <button>Add availability</button>
-    </form>
-  </section>
-</div>
-<section class="panel">
-  <h2>Availability calendar (demo list)</h2>
-  {% for slot in photographer.slots %}
-    <p>{{ slot.date }} · {{ slot.start }}–{{ slot.end }} —
-      {% if slot.available %}<span class="available">Available</span>{% else %}<span class="unavailable">Booked</span>{% endif %}
-    </p>
-  {% endfor %}
-</section>
-<section class="panel">
-  <h2>Bookings</h2>
-  {% for b in bookings %}
-    <p><strong>CM-{{ "%05d"|format(b.id) }}</strong> · {{ b.customer_name }} · {{ b.service }} · {{ b.date }} {{ b.start }} · ₹{{ "{:,}".format(b.price) }}</p>
-  {% else %}
-    <p>No bookings yet.</p>
-  {% endfor %}
-</section>
-<p class="hint">Demo dashboard. This page is available only after photographer login.</p>
+<p class="eyebrow">PHOTOGRAPHER CONTROL PANEL</p><h1>{{ photographer.name }}</h1>
+{% if account %}<section class="panel"><h2>Edit profile</h2><form method="post" action="{{ url_for('update_photographer_profile', photographer_id=photographer.id) }}" class="form compact">
+<label>Name<input name="name" value="{{ account.name }}" required></label><label>Bio<textarea name="bio" rows="3">{{ account.bio }}</textarea></label><label>Phone<input name="phone" value="{{ account.phone }}"></label><label>Location<input name="location" value="{{ account.location }}"></label><label>Specialization<input name="specialization" value="{{ account.specialization }}"></label><button>Save profile</button></form></section>
+<section class="panel"><h2>My portfolio</h2><form method="post" enctype="multipart/form-data" action="{{ url_for('upload_portfolio', photographer_id=photographer.id) }}" class="form compact"><label>Upload image<input type="file" name="image" accept="image/png,image/jpeg,image/webp,image/gif" required></label><button>Upload image</button></form><div class="cards">{% for image in photographer.portfolio %}<article class="card"><img src="{{ image }}" alt="Portfolio image" style="width:100%;height:180px;object-fit:cover"><div class="cardbody"><form method="post" action="{{ url_for('delete_portfolio_image', photographer_id=photographer.id) }}"><input type="hidden" name="image" value="{{ image }}"><button type="submit">Delete image</button></form></div></article>{% else %}<p>No portfolio images uploaded yet.</p>{% endfor %}</div></section>{% endif %}
+<div class="dashboardgrid"><section class="panel"><h2>Manage prices</h2><form method="post" action="{{ url_for('update_prices', photographer_id=photographer.id) }}" class="form compact">{% for service, price in photographer.services.items() %}<label>{{ service }} price (₹)<input type="number" min="0" name="{{ service }}" value="{{ price }}" required></label>{% endfor %}<button>Save prices</button></form></section>
+<section class="panel"><h2>Add available time</h2><form method="post" action="{{ url_for('add_availability', photographer_id=photographer.id) }}" class="form compact"><label>Date<input type="date" name="date" required></label><label>Start time<input type="time" name="start" required></label><label>End time<input type="time" name="end" required></label><button>Add availability</button></form></section></div>
+<section class="panel"><h2>Availability calendar</h2>{% for slot in photographer.slots %}<p>{{ slot.date }} · {{ slot.start }}–{{ slot.end }} — {% if slot.available %}<span class="available">Available</span>{% else %}<span class="unavailable">Booked</span>{% endif %}</p>{% else %}<p>No availability added yet.</p>{% endfor %}</section>
+<section class="panel"><h2>Bookings</h2>{% for b in bookings %}<p><strong>CM-{{ "%05d"|format(b.id) }}</strong> · {{ b.customer_name }} · {{ b.service }} · {{ b.date }} {{ b.start }} · ₹{{ "{:,}".format(b.price) }}</p>{% else %}<p>No bookings yet.</p>{% endfor %}</section>
 {% endblock %}

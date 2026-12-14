@@ -16,6 +16,7 @@
     <nav>
       {% if session.get('role') == 'customer' %}
         <a href="{{ url_for('home') }}">Discover photographers</a>
+        <a href="{{ url_for('customer_dashboard') }}">My dashboard</a>
         <a href="{{ url_for('logout') }}">Logout</a>
       {% elif session.get('role') == 'photographer' %}
         <a href="{{ url_for('photographer_dashboard', photographer_id=session.get('photographer_id')) }}">My dashboard</a>

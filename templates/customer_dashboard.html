@@ -1,0 +1,10 @@
+{% extends "base.html" %}
+{% block title %}Customer Dashboard | CaptureMoments{% endblock %}
+{% block content %}
+<p class="eyebrow">YOUR CAPTUREMOMENTS ACCOUNT</p><h1>Welcome, {{ session.get('name') }}!</h1>
+<p>Discover photographers and keep track of your bookings here.</p>
+<a class="button" href="{{ url_for('home', mode='all') }}">Explore photographers →</a>
+<section class="panel" style="margin-top:24px"><h2>My bookings</h2>
+{% for b in bookings %}<p><strong>CM-{{ "%05d"|format(b.id) }}</strong> · {{ b.photographer_name }} · {{ b.service }} · {{ b.date }} at {{ b.start }} · ₹{{ "{:,}".format(b.price) }} · {{ b.status }}</p>
+{% else %}<p>You have no bookings yet. Book a photographer to see it here.</p>{% endfor %}</section>
+{% endblock %}
