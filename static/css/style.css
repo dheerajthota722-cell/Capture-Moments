@@ -20,3 +20,21 @@
 .auth-form{max-width:none;margin-top:22px;padding:0;border:0;box-shadow:none;background:transparent}
 .auth-form button{min-height:48px}
 @media(max-width:650px){.auth-options{grid-template-columns:1fr;margin-top:0}.auth-card{padding:24px}.auth-form-card{padding:24px}.auth-hero{padding:24px 5px}}
+
+
+/* Photographer dashboard portfolio thumbnails and availability controls */
+.portfolio-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px;margin-top:18px}
+.portfolio-item{min-width:0;overflow:hidden;border:1px solid var(--line);border-radius:15px;background:var(--paper)}
+.portfolio-image-link{display:block;width:100%;height:190px;overflow:hidden;background:#eee7e1}
+.portfolio-image-link img{display:block;width:100%;height:100%;object-fit:cover;transition:transform .25s}
+.portfolio-image-link:hover img{transform:scale(1.04)}
+.portfolio-item form{padding:10px}
+.portfolio-item button{width:100%}
+.availability-mode{display:flex;flex-wrap:wrap;gap:12px;margin:4px 0 8px}
+.mode-choice-label{display:flex!important;grid-template-columns:auto 1fr;align-items:center;gap:7px!important;padding:10px 13px;border:1px solid var(--line);border-radius:10px;background:#fffaf6}
+.mode-choice-label input,.weekday-picker input{width:auto!important;margin:0;accent-color:var(--plum2)}
+.weekday-picker{display:flex;flex-wrap:wrap;gap:8px;margin:5px 0 12px}
+.weekday-picker label{display:flex!important;grid-template-columns:auto 1fr;align-items:center;gap:6px!important;padding:9px 11px;border:1px solid var(--line);border-radius:9px;background:#fff}
+[hidden]{display:none!important}
+@media(max-width:760px){.portfolio-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.portfolio-image-link{height:165px}}
+@media(max-width:430px){.portfolio-grid{grid-template-columns:1fr 1fr;gap:9px}.portfolio-image-link{height:135px}}

@@ -42,6 +42,15 @@ def init_db():
             photographer_id INTEGER PRIMARY KEY,
             services TEXT NOT NULL DEFAULT '{}'
         )""")
+        db.execute("""CREATE TABLE IF NOT EXISTS photographer_availability (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            photographer_id INTEGER NOT NULL,
+            slot_date TEXT NOT NULL,
+            start_time TEXT NOT NULL,
+            end_time TEXT NOT NULL,
+            available INTEGER NOT NULL DEFAULT 1,
+            UNIQUE(photographer_id, slot_date, start_time)
+        )""")
 
 init_db()
 
@@ -75,7 +84,22 @@ def all_photographers():
     # Copy demo profiles so request-specific changes never mutate global data.
     import copy
     profiles = copy.deepcopy(photographers) + registered_photographers()
-    return apply_saved_prices(profiles)
+    profiles = apply_saved_prices(profiles)
+    with get_db() as db:
+        rows = db.execute("SELECT photographer_id, slot_date, start_time, end_time, available FROM photographer_availability ORDER BY slot_date, start_time").fetchall()
+    saved_slots = {}
+    for row in rows:
+        saved_slots.setdefault(row["photographer_id"], []).append({
+            "date": row["slot_date"], "start": row["start_time"],
+            "end": row["end_time"], "available": bool(row["available"])
+        })
+    for profile in profiles:
+        # Merge legacy/default slots with persisted slots; persisted entries win on duplicates.
+        merged = {(slot["date"], slot["start"]): slot for slot in profile.get("slots", [])}
+        for slot in saved_slots.get(profile["id"], []):
+            merged[(slot["date"], slot["start"])] = slot
+        profile["slots"] = sorted(merged.values(), key=lambda slot: (slot["date"], slot["start"]))
+    return profiles
 
 def get_photographer(photographer_id):
     return next((p for p in all_photographers() if p["id"] == photographer_id), None)
@@ -307,8 +331,10 @@ def book(photographer_id):
             return redirect(url_for("book", photographer_id=photographer_id))
 
         slot["available"] = False
-        if photographer.get("account_id"):
-            with get_db() as db:
+        with get_db() as db:
+            db.execute("UPDATE photographer_availability SET available=0 WHERE photographer_id=? AND slot_date=? AND start_time=?",
+                       (photographer_id, selected_date, selected_start))
+            if photographer.get("account_id"):
                 db.execute("UPDATE photographer_accounts SET slots=? WHERE id=?",
                            (json.dumps(photographer["slots"]), photographer["account_id"]))
         booking = {
@@ -459,28 +485,60 @@ def add_availability(photographer_id):
     if not photographer:
         flash("Photographer not found.", "error")
         return redirect(url_for("home"))
-    slot_date, start, end = request.form.get("date", ""), request.form.get("start", ""), request.form.get("end", "")
-    try:
-        date.fromisoformat(slot_date)
-        if not start < end:
-            raise ValueError
-    except ValueError:
-        flash("Enter a valid date and a valid start/end time.", "error")
-        return redirect(url_for("photographer_dashboard", photographer_id=photographer_id))
-    duplicate = any(s["date"] == slot_date and s["start"] == start for s in photographer["slots"])
-    if duplicate:
-        flash("That time slot already exists.", "error")
-    else:
-        photographer["slots"].append({"date": slot_date, "start": start, "end": end, "available": True})
-        # Registered photographer availability must be stored in SQLite,
-        # because the photographer object is rebuilt from the database on each request.
-        if photographer.get("account_id"):
-            with get_db() as db:
-                db.execute("UPDATE photographer_accounts SET slots=? WHERE id=?",
-                           (json.dumps(photographer["slots"]), photographer["account_id"]))
-        flash("Availability added.", "success")
-    return redirect(url_for("photographer_dashboard", photographer_id=photographer_id))
 
+    start = request.form.get("start", "")
+    end = request.form.get("end", "")
+    mode = request.form.get("availability_mode", "single")
+    try:
+        if not start or not end or start >= end:
+            raise ValueError
+        if mode == "recurring":
+            weekdays = {int(day) for day in request.form.getlist("weekdays")}
+            from_date = date.fromisoformat(request.form.get("from_date", ""))
+            until_date = date.fromisoformat(request.form.get("until_date", ""))
+            if not weekdays or until_date < from_date:
+                raise ValueError
+            if (until_date - from_date).days > 366:
+                raise ValueError
+            dates = []
+            current = from_date
+            while current <= until_date:
+                if current.weekday() in weekdays:
+                    dates.append(current.isoformat())
+                current = date.fromordinal(current.toordinal() + 1)
+        else:
+            dates = [date.fromisoformat(request.form.get("date", "")).isoformat()]
+    except (ValueError, TypeError):
+        flash("Choose valid date(s), weekdays and a start time earlier than the end time. Recurring ranges must be within one year.", "error")
+        return redirect(url_for("photographer_dashboard", photographer_id=photographer_id))
+
+    added = 0
+    skipped = 0
+    existing = {(item["date"], item["start"]) for item in photographer["slots"]}
+    updated_slots = list(photographer["slots"])
+    with get_db() as db:
+        for slot_date in dates:
+            key = (slot_date, start)
+            if key in existing:
+                skipped += 1
+                continue
+            try:
+                db.execute("INSERT INTO photographer_availability(photographer_id, slot_date, start_time, end_time, available) VALUES(?,?,?,?,1)",
+                           (photographer_id, slot_date, start, end))
+                existing.add(key)
+                updated_slots.append({"date": slot_date, "start": start, "end": end, "available": True})
+                added += 1
+            except sqlite3.IntegrityError:
+                skipped += 1
+        # Keep the registered-account JSON column in sync for compatibility with older code/data.
+        if photographer.get("account_id"):
+            db.execute("UPDATE photographer_accounts SET slots=? WHERE id=?",
+                       (json.dumps(updated_slots), photographer["account_id"]))
+    if added:
+        flash(f"Added {added} availability date(s)." + (f" Skipped {skipped} duplicate(s)." if skipped else ""), "success")
+    else:
+        flash("Those availability slots already exist. No duplicates were added.", "error")
+    return redirect(url_for("photographer_dashboard", photographer_id=photographer_id))
 
 @app.route("/photographer-dashboard/<int:photographer_id>/prices", methods=["POST"])
 @login_required("photographer")

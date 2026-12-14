@@ -1,12 +1,47 @@
 {% extends "base.html" %}
-{% block title %}Photographer Dashboard | CaptureMoments{% endblock %}
+{% block title %}Photographer Dashboard | CaptureMoments<script>
+function toggleAvailabilityMode() {
+  const recurring = document.querySelector('input[name="availability_mode"]:checked')?.value === 'recurring';
+  const singleFields = document.getElementById('single-date-fields');
+  const recurringFields = document.getElementById('recurring-fields');
+  singleFields.hidden = recurring;
+  recurringFields.hidden = !recurring;
+  singleFields.querySelector('input').required = !recurring;
+  recurringFields.querySelector('input[name="from_date"]').required = recurring;
+  recurringFields.querySelector('input[name="until_date"]').required = recurring;
+  recurringFields.querySelectorAll('input[name="weekdays"]').forEach(input => input.required = false);
+}
+</script>
+{% endblock %}
 {% block content %}
 <p class="eyebrow">PHOTOGRAPHER CONTROL PANEL</p><h1>{{ photographer.name }}</h1>
 {% if account %}<section class="panel"><h2>Edit profile</h2><form method="post" action="{{ url_for('update_photographer_profile', photographer_id=photographer.id) }}" class="form compact">
 <label>Name<input name="name" value="{{ account.name }}" required></label><label>Bio<textarea name="bio" rows="3">{{ account.bio }}</textarea></label><label>Phone<input name="phone" value="{{ account.phone }}"></label><label>Location<input name="location" value="{{ account.location }}"></label><label>Specialization<input name="specialization" value="{{ account.specialization }}"></label><button>Save profile</button></form></section>
-<section class="panel"><h2>My portfolio</h2><form method="post" enctype="multipart/form-data" action="{{ url_for('upload_portfolio', photographer_id=photographer.id) }}" class="form compact"><label>Upload image<input type="file" name="image" accept="image/png,image/jpeg,image/webp,image/gif" required></label><button>Upload image</button></form><div class="cards">{% for image in photographer.portfolio %}<article class="card"><img src="{{ image }}" alt="Portfolio image" style="width:100%;height:180px;object-fit:cover"><div class="cardbody"><form method="post" action="{{ url_for('delete_portfolio_image', photographer_id=photographer.id) }}"><input type="hidden" name="image" value="{{ image }}"><button type="submit">Delete image</button></form></div></article>{% else %}<p>No portfolio images uploaded yet.</p>{% endfor %}</div></section>{% endif %}
+<section class="panel"><h2>My portfolio</h2><form method="post" enctype="multipart/form-data" action="{{ url_for('upload_portfolio', photographer_id=photographer.id) }}" class="form compact"><label>Upload image<input type="file" name="image" accept="image/png,image/jpeg,image/webp,image/gif" required></label><button>Upload image</button></form><div class="portfolio-grid">{% for image in photographer.portfolio %}<article class="portfolio-item"><a class="portfolio-image-link" href="{{ image }}" target="_blank" rel="noopener"><img src="{{ image }}" alt="Portfolio image" loading="lazy"></a><form method="post" action="{{ url_for('delete_portfolio_image', photographer_id=photographer.id) }}"><input type="hidden" name="image" value="{{ image }}"><button type="submit">Delete image</button></form></article>{% else %}<p>No portfolio images uploaded yet.</p>{% endfor %}</div></section>{% endif %}
 <div class="dashboardgrid"><section class="panel"><h2>Manage prices</h2><form method="post" action="{{ url_for('update_prices', photographer_id=photographer.id) }}" class="form compact">{% for service, price in photographer.services.items() %}<label>{{ service }} price (₹)<input type="number" min="0" name="{{ service }}" value="{{ price }}" required></label>{% endfor %}<button>Save prices</button></form></section>
-<section class="panel"><h2>Add available time</h2><form method="post" action="{{ url_for('add_availability', photographer_id=photographer.id) }}" class="form compact"><label>Date<input type="date" name="date" required></label><label>Start time<input type="time" name="start" required></label><label>End time<input type="time" name="end" required></label><button>Add availability</button></form></section></div>
+<section class="panel"><h2>Add available time</h2>
+<form method="post" action="{{ url_for('add_availability', photographer_id=photographer.id) }}" class="form compact availability-form">
+<div class="availability-mode"><label class="mode-choice-label"><input type="radio" name="availability_mode" value="single" checked onchange="toggleAvailabilityMode()"> Single date</label><label class="mode-choice-label"><input type="radio" name="availability_mode" value="recurring" onchange="toggleAvailabilityMode()"> Multiple weekdays</label></div>
+<div id="single-date-fields"><label>Date<input type="date" name="date" required></label></div>
+<div id="recurring-fields" hidden>
+<label>Repeat on these days</label><div class="weekday-picker">{% for day in [('0','Mon'),('1','Tue'),('2','Wed'),('3','Thu'),('4','Fri'),('5','Sat'),('6','Sun')] %}<label><input type="checkbox" name="weekdays" value="{{ day[0] }}">{{ day[1] }}</label>{% endfor %}</div>
+<label>From date<input type="date" name="from_date"></label><label>Until date<input type="date" name="until_date"></label><p class="hint">The selected weekdays will receive the same time slot throughout this date range (maximum one year).</p>
+</div>
+<label>Start time<input type="time" name="start" required></label><label>End time<input type="time" name="end" required></label><button type="submit">Save availability</button>
+</form></section></div>
 <section class="panel"><h2>Availability calendar</h2>{% for slot in photographer.slots %}<p>{{ slot.date }} · {{ slot.start }}–{{ slot.end }} — {% if slot.available %}<span class="available">Available</span>{% else %}<span class="unavailable">Booked</span>{% endif %}</p>{% else %}<p>No availability added yet.</p>{% endfor %}</section>
 <section class="panel"><h2>Bookings</h2>{% for b in bookings %}<p><strong>CM-{{ "%05d"|format(b.id) }}</strong> · {{ b.customer_name }} · {{ b.service }} · {{ b.date }} {{ b.start }} · ₹{{ "{:,}".format(b.price) }}</p>{% else %}<p>No bookings yet.</p>{% endfor %}</section>
+<script>
+function toggleAvailabilityMode() {
+  const recurring = document.querySelector('input[name="availability_mode"]:checked')?.value === 'recurring';
+  const singleFields = document.getElementById('single-date-fields');
+  const recurringFields = document.getElementById('recurring-fields');
+  singleFields.hidden = recurring;
+  recurringFields.hidden = !recurring;
+  singleFields.querySelector('input').required = !recurring;
+  recurringFields.querySelector('input[name="from_date"]').required = recurring;
+  recurringFields.querySelector('input[name="until_date"]').required = recurring;
+  recurringFields.querySelectorAll('input[name="weekdays"]').forEach(input => input.required = false);
+}
+</script>
 {% endblock %}
