@@ -76,3 +76,24 @@ LATEST BOOKING + ADVANCE PAYMENT UPDATE
 - Booking status begins as “Awaiting advance payment” and payment status begins as “Pending”. The selected time slot is reserved.
 - Customer or assigned photographer can cancel a booking; cancellation releases the slot.
 - IMPORTANT: This version does not collect money or verify payments. Do not mark a booking as paid based on a screenshot or the confirmation page. Payment gateway, dynamic QR/UPI flow and server-side payment verification are the next payment integration task.
+
+
+LATEST PHOTOGRAPHER UPI QR UPDATE
+- New photographer registration requires a UPI QR image upload in profile setup.
+- UPI QR image is saved per photographer in the configured upload directory and its URL is stored in photographer_accounts.qr_code. Existing SQLite databases are migrated automatically.
+- Existing registered photographers can upload or replace their QR code from the dashboard.
+- When a customer selects a service, the photographer's QR panel is revealed with the service/advance amount preview. The QR is also shown on the booking confirmation page.
+- This is a display-only QR workflow. The website does not verify UPI payments; payment status remains Pending until a proper payment-verification integration is added.
+
+
+LATEST SECURITY + BOOKING NOTIFICATION UPDATE
+- Customer registration requires email OTP verification before the account is created.
+- Registered customer login requires password plus email OTP verification.
+- Photographer registration requires email OTP verification before profile setup/account creation.
+- Registered photographer login requires password plus email OTP verification.
+- OTPs are random six-digit codes, expire after 10 minutes, are stored as password hashes, and are limited to five verification attempts.
+- OTP delivery requires SMTP environment variables. Configure SMTP_HOST, SMTP_PORT (587), SMTP_USERNAME, SMTP_PASSWORD and SMTP_FROM in Render. For Gmail, use an app password, not your normal account password. Without valid SMTP settings, registration/login verification will fail closed rather than silently bypassing 2-step verification.
+- The six built-in @capturemoments.demo demonstration photographer accounts remain exempt from email OTP because their email addresses are placeholders and cannot receive mail. Remove/disable demo accounts before public production use.
+- When a booking request is created, an in-app notification is stored for both customer and photographer with the booking reference, service, date/time, contact details and advance amount. If SMTP is configured, the same notifications are also emailed.
+- Since payment verification is not integrated yet, notifications accurately say “Awaiting advance payment”; they do not claim that the booking is payment-confirmed.
+- Customer and photographer dashboards display the latest 20 in-app notifications.

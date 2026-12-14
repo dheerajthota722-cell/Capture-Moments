@@ -4,6 +4,8 @@
 <p class="eyebrow">YOUR CAPTUREMOMENTS ACCOUNT</p><h1>Welcome, {{ session.get('name') }}!</h1>
 <p>Discover photographers and keep track of your bookings here.</p>
 <a class="button" href="{{ url_for('home', mode='all') }}">Explore photographers →</a>
+<section class="panel" style="margin-top:24px"><h2>Notifications</h2>
+{% for n in notifications %}<article class="booking-card"><strong>{{ n.title }}</strong><p>{{ n.message }}</p><small>{{ n.created_at }}</small></article>{% else %}<p>No notifications yet.</p>{% endfor %}</section>
 <section class="panel" style="margin-top:24px"><h2>My bookings</h2>
 {% for b in bookings %}<article class="booking-card"><p><strong>CM-{{ "%05d"|format(b.id) }}</strong> · {{ b.photographer_name }} · {{ b.service }}</p><p>{{ b.date }} at {{ b.start }}–{{ b.end }}</p><p>Total: ₹{{ "{:,}".format(b.price) }} · Advance: ₹{{ "{:,}".format(b.advance_amount) }} ({{ b.advance_percentage }}%)</p><p>Payment: {{ b.payment_status }} · Booking: {{ b.status }}</p>{% if b.status != 'Cancelled' %}<form method="post" action="{{ url_for('cancel_booking', booking_id=b.id) }}" onsubmit="return confirm('Cancel this booking?')"><button type="submit" class="button-danger">Cancel booking</button></form>{% endif %}</article>
 {% else %}<p>You have no bookings yet. Book a photographer to see it here.</p>{% endfor %}</section>

@@ -1,0 +1,14 @@
+{% extends "base.html" %}
+{% block title %}Verify your email | CaptureMoments{% endblock %}
+{% block content %}
+<section class="auth-wrap"><div class="auth-form-card">
+<p class="eyebrow">ACCOUNT SECURITY · EMAIL VERIFICATION</p>
+<h1>Verify your email</h1>
+<p class="auth-intro">Enter the 6-digit code sent to <strong>{{ email }}</strong>. The code expires in 10 minutes.</p>
+<form class="form auth-form" method="post">
+<label>Verification code<input name="code" inputmode="numeric" pattern="[0-9]{6}" minlength="6" maxlength="6" autocomplete="one-time-code" required placeholder="6-digit code"></label>
+<button type="submit">Verify and continue →</button>
+</form>
+<p class="auth-foot"><a href="{{ url_for('login_choice') }}">Cancel and return to login</a></p>
+</div></section>
+{% endblock %}

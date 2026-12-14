@@ -6,6 +6,10 @@ from functools import wraps
 from werkzeug.security import generate_password_hash, check_password_hash
 from werkzeug.utils import secure_filename
 import uuid
+import secrets
+import smtplib
+from email.message import EmailMessage
+from datetime import timedelta
 from flask import Flask, render_template, request, redirect, url_for, flash, session, send_from_directory
 
 app = Flask(__name__)
@@ -32,12 +36,14 @@ def init_db():
             email TEXT NOT NULL UNIQUE, password_hash TEXT NOT NULL,
             bio TEXT DEFAULT '', phone TEXT DEFAULT '', location TEXT DEFAULT '',
             specialization TEXT DEFAULT '', photo TEXT DEFAULT '', portfolio TEXT DEFAULT '[]',
-            slots TEXT DEFAULT '[]'
+            slots TEXT DEFAULT '[]', qr_code TEXT DEFAULT ''
         )""")
         # Safely add the slots column to databases created by an older version.
         columns = {row['name'] for row in db.execute('PRAGMA table_info(photographer_accounts)').fetchall()}
         if 'slots' not in columns:
             db.execute("ALTER TABLE photographer_accounts ADD COLUMN slots TEXT DEFAULT '[]'")
+        if 'qr_code' not in columns:
+            db.execute("ALTER TABLE photographer_accounts ADD COLUMN qr_code TEXT DEFAULT ''")
         # Prices are stored separately so they persist for both registered and demo profiles.
         db.execute("""CREATE TABLE IF NOT EXISTS photographer_prices (
             photographer_id INTEGER PRIMARY KEY,
@@ -77,8 +83,75 @@ def init_db():
             payment_status TEXT NOT NULL DEFAULT 'Pending',
             created_at TEXT NOT NULL
         )""")
+        db.execute("""CREATE TABLE IF NOT EXISTS email_otps (
+            id INTEGER PRIMARY KEY AUTOINCREMENT, email TEXT NOT NULL,
+            purpose TEXT NOT NULL, code_hash TEXT NOT NULL, expires_at TEXT NOT NULL,
+            attempts INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL
+        )""")
+        db.execute("""CREATE TABLE IF NOT EXISTS notifications (
+            id INTEGER PRIMARY KEY AUTOINCREMENT, email TEXT NOT NULL,
+            role TEXT NOT NULL, title TEXT NOT NULL, message TEXT NOT NULL,
+            booking_id INTEGER, created_at TEXT NOT NULL, is_read INTEGER NOT NULL DEFAULT 0
+        )""")
 
 init_db()
+
+
+def send_email(to_email, subject, body):
+    """Send email when SMTP is configured. Returns False when unavailable."""
+    host = os.environ.get("SMTP_HOST")
+    username = os.environ.get("SMTP_USERNAME")
+    password = os.environ.get("SMTP_PASSWORD")
+    sender = os.environ.get("SMTP_FROM", username or "")
+    if not all([host, username, password, sender, to_email]):
+        app.logger.warning("Email not sent: SMTP settings are incomplete.")
+        return False
+    message = EmailMessage()
+    message["Subject"] = subject
+    message["From"] = sender
+    message["To"] = to_email
+    message.set_content(body)
+    port = int(os.environ.get("SMTP_PORT", "587"))
+    try:
+        with smtplib.SMTP(host, port, timeout=15) as server:
+            server.starttls()
+            server.login(username, password)
+            server.send_message(message)
+        return True
+    except Exception:
+        app.logger.exception("Email delivery failed")
+        return False
+
+
+def begin_email_otp(email, purpose, pending_data):
+    code = f"{secrets.randbelow(1000000):06d}"
+    now = datetime.now()
+    with get_db() as db:
+        db.execute("DELETE FROM email_otps WHERE email=? AND purpose=?", (email, purpose))
+        db.execute("INSERT INTO email_otps(email,purpose,code_hash,expires_at,created_at) VALUES(?,?,?,?,?)",
+                   (email, purpose, generate_password_hash(code), (now + timedelta(minutes=10)).isoformat(), now.isoformat()))
+    if not send_email(email, "Your Capture Moments verification code", f"Your verification code is {code}. It expires in 10 minutes. If you did not request this, ignore this email."):
+        with get_db() as db:
+            db.execute("DELETE FROM email_otps WHERE email=? AND purpose=?", (email, purpose))
+        return False
+    session["pending_otp_action"] = purpose
+    session["pending_otp_data"] = pending_data
+    session["pending_otp_email"] = email
+    return True
+
+
+def create_notification(email, role, title, message, booking_id=None):
+    with get_db() as db:
+        db.execute("INSERT INTO notifications(email,role,title,message,booking_id,created_at) VALUES(?,?,?,?,?,?)",
+                   (email, role, title, message, booking_id, datetime.now().isoformat(timespec="seconds")))
+    send_email(email, title, message)
+
+
+def get_notifications(email):
+    with get_db() as db:
+        rows = db.execute("SELECT * FROM notifications WHERE lower(email)=lower(?) ORDER BY id DESC LIMIT 20", (email,)).fetchall()
+    return [dict(row) for row in rows]
+
 
 @app.errorhandler(413)
 def upload_too_large(_error):
@@ -115,7 +188,7 @@ def registered_photographers():
         result.append({"id": 100000 + row["id"], "account_id": row["id"], "name": row["name"],
             "email": row["email"], "area": row["location"] or "Not specified", "rating": "New",
             "reviews": 0, "experience": "New photographer", "about": row["bio"],
-            "photo": row["photo"] or "",
+            "photo": row["photo"] or "", "qr_code": row["qr_code"] or "",
             "portfolio": json.loads(row["portfolio"] or "[]"),
             "services": {x: 0 for x in (row["specialization"].split(",") if row["specialization"] else ["Wedding"])},
             "slots": json.loads(row["slots"] or "[]")})
@@ -267,11 +340,13 @@ def customer_login():
         with get_db() as db:
             customer = db.execute("SELECT * FROM customers WHERE email = ?", (email,)).fetchone()
         if customer and check_password_hash(customer["password_hash"], password):
-            session.clear()
-            session.update(user_id=customer["id"], name=customer["name"], email=customer["email"], role="customer")
-            flash("Welcome back!", "success")
-            return redirect(url_for("home"))
-        flash("Incorrect email or password.", "error")
+            pending = {"user_id": customer["id"], "name": customer["name"], "email": customer["email"], "role": "customer"}
+            if begin_email_otp(email, "login_customer", pending):
+                flash("A verification code has been sent to your email.", "success")
+                return redirect(url_for("verify_email_otp"))
+            flash("Email verification could not be sent. Configure SMTP settings on Render and try again.", "error")
+        else:
+            flash("Incorrect email or password.", "error")
     return render_template("login.html", account_type="Customer", register=False)
 
 @app.route("/register/customer", methods=["GET", "POST"])
@@ -283,47 +358,99 @@ def customer_register():
         if not name or not email or len(password) < 8:
             flash("Enter your name, a valid email and a password with at least 8 characters.", "error")
             return render_template("register.html")
-        try:
-            with get_db() as db:
-                cursor = db.execute("INSERT INTO customers(name,email,password_hash) VALUES(?,?,?)",
-                    (name, email, generate_password_hash(password)))
-                customer_id = cursor.lastrowid
-            session.clear()
-            session.update(user_id=customer_id, name=name, email=email, role="customer")
-            flash("Your customer account has been created.", "success")
-            return redirect(url_for("home"))
-        except sqlite3.IntegrityError:
+        with get_db() as db:
+            exists = db.execute("SELECT 1 FROM customers WHERE email=?", (email,)).fetchone()
+        if exists:
             flash("An account with this email already exists. Please log in.", "error")
+            return render_template("register.html")
+        pending = {"name": name, "email": email, "password_hash": generate_password_hash(password)}
+        if begin_email_otp(email, "register_customer", pending):
+            flash("A verification code has been sent to your email. Verify it to finish registration.", "success")
+            return redirect(url_for("verify_email_otp"))
+        flash("Email verification could not be sent. Configure SMTP settings on Render and try again.", "error")
     return render_template("register.html")
+
+@app.route("/verify-email", methods=["GET", "POST"])
+def verify_email_otp():
+    purpose = session.get("pending_otp_action")
+    email = session.get("pending_otp_email")
+    if not purpose or not email:
+        flash("Start registration or login again to request a verification code.", "error")
+        return redirect(url_for("login_choice"))
+    if request.method == "POST":
+        code = request.form.get("code", "").strip()
+        with get_db() as db:
+            row = db.execute("SELECT * FROM email_otps WHERE email=? AND purpose=? ORDER BY id DESC LIMIT 1", (email, purpose)).fetchone()
+            if row and row["attempts"] < 5 and datetime.fromisoformat(row["expires_at"]) > datetime.now() and check_password_hash(row["code_hash"], code):
+                db.execute("DELETE FROM email_otps WHERE email=? AND purpose=?", (email, purpose))
+                valid = True
+            else:
+                valid = False
+                if row:
+                    db.execute("UPDATE email_otps SET attempts=attempts+1 WHERE id=?", (row["id"],))
+        if not valid:
+            flash("The code is invalid, expired, or too many attempts were made. Please start again.", "error")
+            return render_template("verify_email.html", email=email)
+        pending = session.pop("pending_otp_data", {})
+        session.pop("pending_otp_action", None)
+        session.pop("pending_otp_email", None)
+        if purpose == "register_customer":
+            try:
+                with get_db() as db:
+                    cur = db.execute("INSERT INTO customers(name,email,password_hash) VALUES(?,?,?)", (pending["name"], pending["email"], pending["password_hash"]))
+                session.clear()
+                session.update(user_id=cur.lastrowid, name=pending["name"], email=pending["email"], role="customer")
+                flash("Email verified. Your customer account has been created.", "success")
+                return redirect(url_for("home"))
+            except sqlite3.IntegrityError:
+                flash("An account with this email already exists. Please log in.", "error")
+                return redirect(url_for("customer_login"))
+        if purpose == "register_photographer":
+            try:
+                with get_db() as db:
+                    cur = db.execute("INSERT INTO photographer_accounts(name,email,password_hash) VALUES(?,?,?)", (pending["name"], pending["email"], pending["password_hash"]))
+                session.clear()
+                session.update(user_id=100000 + cur.lastrowid, photographer_id=100000 + cur.lastrowid,
+                               photographer_account_id=cur.lastrowid, name=pending["name"], email=pending["email"],
+                               role="photographer", photographer_registration_step=2)
+                flash("Email verified. Complete your photographer profile and upload your UPI QR code.", "success")
+                return redirect(url_for("photographer_register_profile"))
+            except sqlite3.IntegrityError:
+                flash("An account with this email already exists. Please log in.", "error")
+                return redirect(url_for("photographer_register"))
+        session.clear()
+        session.update(**pending)
+        flash("Email verified. You are now securely logged in.", "success")
+        if session.get("role") == "customer":
+            return redirect(url_for("home"))
+        return redirect(url_for("photographer_dashboard", photographer_id=session["photographer_id"]))
+    return render_template("verify_email.html", email=email)
 
 @app.route("/login/photographer", methods=["GET", "POST"])
 def photographer_login():
     if request.method == "POST":
         email = request.form.get("email", "").strip().lower()
         password = request.form.get("password", "")
-        photographer = next((p for p in photographers if p["email"] == email), None)
-        photographer_account_id = None
-        if photographer and password == "Capture@123":
-            photographer_id = photographer["id"]
-        else:
-            with get_db() as db:
-                account = db.execute("SELECT * FROM photographer_accounts WHERE email=?", (email,)).fetchone()
-            photographer = None
-            if account and check_password_hash(account["password_hash"], password):
-                photographer_id = 100000 + account["id"]
-                photographer_account_id = account["id"]
-                photographer = {"id": photographer_id, "name": account["name"]}
-            else:
-                photographer_id = None
-        if photographer:
+        # Demo accounts remain available for local demonstrations only.
+        demo = next((p for p in photographers if p["email"] == email), None)
+        if demo and password == "Capture@123":
             session.clear()
-            session.update(user_id=photographer_id, photographer_id=photographer_id,
-                           name=photographer["name"], email=email, role="photographer")
-            if photographer_account_id:
-                session["photographer_account_id"] = photographer_account_id
-            flash("Photographer login successful.", "success")
-            return redirect(url_for("photographer_dashboard", photographer_id=photographer_id))
-        flash("Incorrect photographer email or password.", "error")
+            session.update(user_id=demo["id"], photographer_id=demo["id"], name=demo["name"], email=email, role="photographer", demo_account=True)
+            flash("Demo photographer login successful. Registered accounts require email verification.", "success")
+            return redirect(url_for("photographer_dashboard", photographer_id=demo["id"]))
+        with get_db() as db:
+            account = db.execute("SELECT * FROM photographer_accounts WHERE email=?", (email,)).fetchone()
+        if account and check_password_hash(account["password_hash"], password):
+            photographer_id = 100000 + account["id"]
+            pending = {"user_id": photographer_id, "photographer_id": photographer_id,
+                       "photographer_account_id": account["id"], "name": account["name"],
+                       "email": account["email"], "role": "photographer"}
+            if begin_email_otp(email, "login_photographer", pending):
+                flash("A verification code has been sent to your email.", "success")
+                return redirect(url_for("verify_email_otp"))
+            flash("Email verification could not be sent. Configure SMTP settings on Render and try again.", "error")
+        else:
+            flash("Incorrect photographer email or password.", "error")
     return render_template("login.html", account_type="Photographer", register=False)
 
 @app.route("/logout")
@@ -336,7 +463,7 @@ def logout():
 @login_required("customer")
 def customer_dashboard():
     mine = fetch_bookings("lower(customer_email)=lower(?)", (session.get("email", ""),))
-    return render_template("customer_dashboard.html", bookings=mine)
+    return render_template("customer_dashboard.html", bookings=mine, notifications=get_notifications(session.get("email", "")))
 
 @app.route("/discover")
 @login_required("customer")
@@ -417,7 +544,20 @@ def book(photographer_id):
             flash(str(exc), "error")
             return redirect(url_for("book", photographer_id=photographer_id))
         booking = fetch_bookings("id=?", (booking_id,))[0]
-        return render_template("confirmation.html", booking=booking)
+        reference = f"CM-{booking_id:05d}"
+        customer_message = (f"Your booking request {reference} has been received. Photographer: {photographer['name']}. "
+            f"Service: {service}. Date: {selected_date}, time: {slot['start']}-{slot['end']}. "
+            f"Total: ₹{total:,}. Advance due: ₹{advance:,} ({percentage}%). Status: Awaiting advance payment.")
+        create_notification(customer_email, "customer", "Your Capture Moments booking details", customer_message, booking_id)
+        with get_db() as db:
+            photographer_account = db.execute("SELECT email FROM photographer_accounts WHERE id=?", (photographer_id - 100000,)).fetchone() if photographer_id >= 100000 else None
+        photographer_email = photographer_account["email"] if photographer_account else photographer.get("email", "")
+        photographer_message = (f"New booking request {reference} received from {customer}. Service: {service}. "
+            f"Date: {selected_date}, time: {slot['start']}-{slot['end']}. Customer email: {customer_email}. "
+            f"Customer phone: {customer_phone}. Advance due: ₹{advance:,}. Status: Awaiting advance payment.")
+        if photographer_email:
+            create_notification(photographer_email, "photographer", "New booking request received", photographer_message, booking_id)
+        return render_template("confirmation.html", booking=booking, photographer=photographer)
     available_slots = [item for item in photographer["slots"] if item["available"]]
     return render_template("book.html", photographer=photographer, slots=available_slots)
 
@@ -436,7 +576,7 @@ def photographer_dashboard(photographer_id):
     if session.get("photographer_account_id"):
         with get_db() as db:
             account = db.execute("SELECT * FROM photographer_accounts WHERE id=?", (session["photographer_account_id"],)).fetchone()
-    return render_template("photographer_dashboard.html", photographer=photographer, bookings=own_bookings, account=account)
+    return render_template("photographer_dashboard.html", photographer=photographer, bookings=own_bookings, account=account, notifications=get_notifications(session.get("email", "")))
 
 
 @app.route("/register/photographer", methods=["GET", "POST"])
@@ -448,18 +588,16 @@ def photographer_register():
         if not name or not email or len(password) < 8:
             flash("Enter your name, a valid email and a password with at least 8 characters.", "error")
             return render_template("photographer_register.html", step=1)
-        try:
-            with get_db() as db:
-                cur = db.execute("INSERT INTO photographer_accounts(name,email,password_hash) VALUES(?,?,?)",
-                    (name, email, generate_password_hash(password)))
-                account_id = cur.lastrowid
-            session.clear()
-            session.update(user_id=100000 + account_id, photographer_id=100000 + account_id,
-                           photographer_account_id=account_id, name=name, email=email,
-                           role="photographer", photographer_registration_step=2)
-            return redirect(url_for("photographer_register_profile"))
-        except sqlite3.IntegrityError:
+        with get_db() as db:
+            exists = db.execute("SELECT 1 FROM photographer_accounts WHERE email=?", (email,)).fetchone()
+        if exists:
             flash("An account with this email already exists. Please log in.", "error")
+        else:
+            pending = {"name": name, "email": email, "password_hash": generate_password_hash(password)}
+            if begin_email_otp(email, "register_photographer", pending):
+                flash("A verification code has been sent to your email.", "success")
+                return redirect(url_for("verify_email_otp"))
+            flash("Email verification could not be sent. Configure SMTP settings on Render and try again.", "error")
     return render_template("photographer_register.html", step=1)
 
 @app.route("/register/photographer/profile", methods=["GET", "POST"])
@@ -473,16 +611,41 @@ def photographer_register_profile():
         phone = request.form.get("phone", "").strip()
         location = request.form.get("location", "").strip()
         specialization = request.form.get("specialization", "").strip()
+        qr_file = request.files.get("qr_code")
         if not location or not specialization:
             flash("Location and specialization are required.", "error")
             return render_template("photographer_register.html", step=2)
+        qr_url = save_uploaded_image(qr_file, "upi_qr")
+        if not qr_url:
+            flash("Please upload your UPI QR code as a JPG, PNG, WEBP or GIF image.", "error")
+            return render_template("photographer_register.html", step=2)
         with get_db() as db:
-            db.execute("UPDATE photographer_accounts SET bio=?,phone=?,location=?,specialization=? WHERE id=?",
-                       (bio, phone, location, specialization, account_id))
+            db.execute("UPDATE photographer_accounts SET bio=?,phone=?,location=?,specialization=?,qr_code=? WHERE id=?",
+                       (bio, phone, location, specialization, qr_url, account_id))
         session.pop("photographer_registration_step", None)
         flash("Your photographer profile is ready!", "success")
         return redirect(url_for("photographer_dashboard", photographer_id=session["photographer_id"]))
     return render_template("photographer_register.html", step=2)
+
+@app.route("/photographer-dashboard/<int:photographer_id>/qr-code", methods=["POST"])
+@login_required("photographer")
+def upload_photographer_qr(photographer_id):
+    account_id = session.get("photographer_account_id")
+    if session.get("photographer_id") != photographer_id or not account_id:
+        flash("You cannot edit this payment QR code.", "error")
+        return redirect(url_for("login_choice"))
+    qr_url = save_uploaded_image(request.files.get("qr_code"), "upi_qr")
+    if not qr_url:
+        flash("Choose a valid JPG, PNG, WEBP or GIF UPI QR image.", "error")
+        return redirect(url_for("photographer_dashboard", photographer_id=photographer_id))
+    with get_db() as db:
+        old = db.execute("SELECT qr_code FROM photographer_accounts WHERE id=?", (account_id,)).fetchone()
+        db.execute("UPDATE photographer_accounts SET qr_code=? WHERE id=?", (qr_url, account_id))
+    if old and old["qr_code"]:
+        delete_uploaded_image(old["qr_code"])
+    flash("UPI payment QR code saved.", "success")
+    return redirect(url_for("photographer_dashboard", photographer_id=photographer_id))
+
 
 @app.route("/photographer-dashboard/<int:photographer_id>/profile", methods=["POST"])
 @login_required("photographer")
