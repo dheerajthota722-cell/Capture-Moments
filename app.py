@@ -6,12 +6,13 @@ from functools import wraps
 from werkzeug.security import generate_password_hash, check_password_hash
 from werkzeug.utils import secure_filename
 import uuid
-from flask import Flask, render_template, request, redirect, url_for, flash, session
+from flask import Flask, render_template, request, redirect, url_for, flash, session, send_from_directory
 
 app = Flask(__name__)
 app.secret_key = os.environ.get("SECRET_KEY", "dev-only-change-this-secret-key")
 DATABASE = os.environ.get("DATABASE_PATH", os.path.join(os.path.dirname(__file__), "capturemoments.db"))
-UPLOAD_FOLDER = os.path.join(os.path.dirname(__file__), "static", "uploads")
+UPLOAD_FOLDER = os.environ.get("UPLOAD_FOLDER", os.path.join(os.path.dirname(__file__), "static", "uploads"))
+app.config["MAX_CONTENT_LENGTH"] = 8 * 1024 * 1024
 os.makedirs(UPLOAD_FOLDER, exist_ok=True)
 ALLOWED_EXTENSIONS = {"png", "jpg", "jpeg", "webp", "gif"}
 
@@ -54,8 +55,32 @@ def init_db():
 
 init_db()
 
+@app.errorhandler(413)
+def upload_too_large(_error):
+    flash("Image is too large. Please upload an image smaller than 8 MB.", "error")
+    return redirect(request.referrer or url_for("login_choice"))
+
 def allowed_file(filename):
     return "." in filename and filename.rsplit(".", 1)[1].lower() in ALLOWED_EXTENSIONS
+
+@app.route("/uploads/<path:filename>")
+def uploaded_file(filename):
+    return send_from_directory(UPLOAD_FOLDER, filename)
+
+def save_uploaded_image(file, prefix):
+    if not file or not file.filename or not allowed_file(file.filename):
+        return None
+    extension = secure_filename(file.filename).rsplit(".", 1)[1].lower()
+    filename = prefix + "_" + uuid.uuid4().hex + "." + extension
+    file.save(os.path.join(UPLOAD_FOLDER, filename))
+    return url_for("uploaded_file", filename=filename)
+
+def delete_uploaded_image(image_url):
+    filename = image_url.rsplit("/", 1)[-1]
+    if filename and filename == secure_filename(filename):
+        path = os.path.join(UPLOAD_FOLDER, filename)
+        if os.path.isfile(path):
+            os.remove(path)
 
 def registered_photographers():
     with get_db() as db:
@@ -65,7 +90,7 @@ def registered_photographers():
         result.append({"id": 100000 + row["id"], "account_id": row["id"], "name": row["name"],
             "email": row["email"], "area": row["location"] or "Not specified", "rating": "New",
             "reviews": 0, "experience": "New photographer", "about": row["bio"],
-            "photo": row["photo"] or "https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=600&h=600&fit=crop",
+            "photo": row["photo"] or "",
             "portfolio": json.loads(row["portfolio"] or "[]"),
             "services": {x: 0 for x in (row["specialization"].split(",") if row["specialization"] else ["Wedding"])},
             "slots": json.loads(row["slots"] or "[]")})
@@ -433,6 +458,40 @@ def update_photographer_profile(photographer_id):
     flash("Profile updated.", "success")
     return redirect(url_for("photographer_dashboard", photographer_id=photographer_id))
 
+@app.route("/photographer-dashboard/<int:photographer_id>/photo", methods=["POST"])
+@login_required("photographer")
+def upload_profile_photo(photographer_id):
+    account_id = session.get("photographer_account_id")
+    if session.get("photographer_id") != photographer_id or not account_id:
+        flash("You cannot edit this profile picture.", "error")
+        return redirect(url_for("login_choice"))
+    image_url = save_uploaded_image(request.files.get("photo"), "profile")
+    if not image_url:
+        flash("Choose a JPG, PNG, WEBP or GIF profile picture.", "error")
+        return redirect(url_for("photographer_dashboard", photographer_id=photographer_id))
+    with get_db() as db:
+        old = db.execute("SELECT photo FROM photographer_accounts WHERE id=?", (account_id,)).fetchone()
+        db.execute("UPDATE photographer_accounts SET photo=? WHERE id=?", (image_url, account_id))
+    if old and old["photo"]:
+        delete_uploaded_image(old["photo"])
+    flash("Profile picture updated.", "success")
+    return redirect(url_for("photographer_dashboard", photographer_id=photographer_id))
+
+@app.route("/photographer-dashboard/<int:photographer_id>/photo/delete", methods=["POST"])
+@login_required("photographer")
+def delete_profile_photo(photographer_id):
+    account_id = session.get("photographer_account_id")
+    if session.get("photographer_id") != photographer_id or not account_id:
+        flash("You cannot edit this profile picture.", "error")
+        return redirect(url_for("login_choice"))
+    with get_db() as db:
+        row = db.execute("SELECT photo FROM photographer_accounts WHERE id=?", (account_id,)).fetchone()
+        db.execute("UPDATE photographer_accounts SET photo='' WHERE id=?", (account_id,))
+    if row and row["photo"]:
+        delete_uploaded_image(row["photo"])
+    flash("Profile picture deleted.", "success")
+    return redirect(url_for("photographer_dashboard", photographer_id=photographer_id))
+
 @app.route("/photographer-dashboard/<int:photographer_id>/portfolio", methods=["POST"])
 @login_required("photographer")
 def upload_portfolio(photographer_id):
@@ -444,9 +503,10 @@ def upload_portfolio(photographer_id):
     if not file or not file.filename or not allowed_file(file.filename):
         flash("Choose a JPG, PNG, WEBP or GIF image.", "error")
         return redirect(url_for("photographer_dashboard", photographer_id=photographer_id))
-    filename = uuid.uuid4().hex + "_" + secure_filename(file.filename)
-    file.save(os.path.join(UPLOAD_FOLDER, filename))
-    image_url = url_for("static", filename="uploads/" + filename)
+    image_url = save_uploaded_image(file, "portfolio")
+    if not image_url:
+        flash("Choose a JPG, PNG, WEBP or GIF image.", "error")
+        return redirect(url_for("photographer_dashboard", photographer_id=photographer_id))
     with get_db() as db:
         row = db.execute("SELECT portfolio FROM photographer_accounts WHERE id=?", (session["photographer_account_id"],)).fetchone()
         items = json.loads(row["portfolio"] or "[]")
@@ -469,9 +529,7 @@ def delete_portfolio_image(photographer_id):
         if image_url in items:
             items.remove(image_url)
             db.execute("UPDATE photographer_accounts SET portfolio=? WHERE id=?", (json.dumps(items), session["photographer_account_id"]))
-            filename = image_url.rsplit("/", 1)[-1]
-            path = os.path.join(UPLOAD_FOLDER, filename)
-            if os.path.isfile(path): os.remove(path)
+            delete_uploaded_image(image_url)
     flash("Portfolio image deleted.", "success")
     return redirect(url_for("photographer_dashboard", photographer_id=photographer_id))
 

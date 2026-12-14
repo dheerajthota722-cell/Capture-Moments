@@ -1,21 +1,13 @@
 {% extends "base.html" %}
-{% block title %}Photographer Dashboard | CaptureMoments<script>
-function toggleAvailabilityMode() {
-  const recurring = document.querySelector('input[name="availability_mode"]:checked')?.value === 'recurring';
-  const singleFields = document.getElementById('single-date-fields');
-  const recurringFields = document.getElementById('recurring-fields');
-  singleFields.hidden = recurring;
-  recurringFields.hidden = !recurring;
-  singleFields.querySelector('input').required = !recurring;
-  recurringFields.querySelector('input[name="from_date"]').required = recurring;
-  recurringFields.querySelector('input[name="until_date"]').required = recurring;
-  recurringFields.querySelectorAll('input[name="weekdays"]').forEach(input => input.required = false);
-}
-</script>
-{% endblock %}
+{% block title %}Photographer Dashboard | Capture Moments{% endblock %}
 {% block content %}
 <p class="eyebrow">PHOTOGRAPHER CONTROL PANEL</p><h1>{{ photographer.name }}</h1>
-{% if account %}<section class="panel"><h2>Edit profile</h2><form method="post" action="{{ url_for('update_photographer_profile', photographer_id=photographer.id) }}" class="form compact">
+{% if account %}<section class="panel profile-photo-panel"><h2>Profile picture</h2>
+<div class="dashboard-profile-photo">{% if account.photo %}<img src="{{ account.photo }}" alt="Your photographer profile picture">{% else %}<div class="profile-photo-placeholder">Add your photo</div>{% endif %}</div>
+<form method="post" enctype="multipart/form-data" action="{{ url_for('upload_profile_photo', photographer_id=photographer.id) }}" class="form compact profile-photo-form">
+<label>Upload or replace profile picture<input type="file" name="photo" accept="image/png,image/jpeg,image/webp,image/gif" required></label><button type="submit">Upload profile picture</button></form>
+{% if account.photo %}<form method="post" action="{{ url_for('delete_profile_photo', photographer_id=photographer.id) }}" onsubmit="return confirm('Delete your profile picture?')"><button type="submit" class="button-danger">Delete profile picture</button></form>{% endif %}</section>
+<section class="panel"><h2>Edit profile</h2><form method="post" action="{{ url_for('update_photographer_profile', photographer_id=photographer.id) }}" class="form compact">
 <label>Name<input name="name" value="{{ account.name }}" required></label><label>Bio<textarea name="bio" rows="3">{{ account.bio }}</textarea></label><label>Phone<input name="phone" value="{{ account.phone }}"></label><label>Location<input name="location" value="{{ account.location }}"></label><label>Specialization<input name="specialization" value="{{ account.specialization }}"></label><button>Save profile</button></form></section>
 <section class="panel"><h2>My portfolio</h2><form method="post" enctype="multipart/form-data" action="{{ url_for('upload_portfolio', photographer_id=photographer.id) }}" class="form compact"><label>Upload image<input type="file" name="image" accept="image/png,image/jpeg,image/webp,image/gif" required></label><button>Upload image</button></form><div class="portfolio-grid">{% for image in photographer.portfolio %}<article class="portfolio-item"><a class="portfolio-image-link" href="{{ image }}" target="_blank" rel="noopener"><img src="{{ image }}" alt="Portfolio image" loading="lazy"></a><form method="post" action="{{ url_for('delete_portfolio_image', photographer_id=photographer.id) }}"><input type="hidden" name="image" value="{{ image }}"><button type="submit">Delete image</button></form></article>{% else %}<p>No portfolio images uploaded yet.</p>{% endfor %}</div></section>{% endif %}
 <div class="dashboardgrid"><section class="panel"><h2>Manage prices</h2><form method="post" action="{{ url_for('update_prices', photographer_id=photographer.id) }}" class="form compact">{% for service, price in photographer.services.items() %}<label>{{ service }} price (₹)<input type="number" min="0" name="{{ service }}" value="{{ price }}" required></label>{% endfor %}<button>Save prices</button></form></section>

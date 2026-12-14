@@ -2,7 +2,7 @@
 {% block title %}{{ photographer.name }} | Capture Moments{% endblock %}
 {% block content %}
 <section class="profile">
-  <div class="profile-image-wrap"><img class="profilepic" src="{{ photographer.photo }}" alt="Sample profile portrait for {{ photographer.name }}"></div>
+  <div class="profile-image-wrap">{% if photographer.photo %}<img class="profilepic" src="{{ photographer.photo }}" alt="Profile picture of {{ photographer.name }}">{% else %}<div class="profilepic profile-photo-placeholder">{{ photographer.name[:1] }}</div>{% endif %}</div>
   <div class="profile-info">
     <p class="eyebrow">PHOTOGRAPHER PROFILE · DEMO</p>
     <h1>{{ photographer.name }}</h1>
@@ -12,7 +12,7 @@
     <div class="profile-actions"><a class="button" href="{{ url_for('book', photographer_id=photographer.id) }}">Check availability & prices →</a><a class="button button-outline" href="https://www.google.com/maps/search/?api=1&query={{ photographer.area|urlencode }}" target="_blank" rel="noopener noreferrer">View location ↗</a></div>
   </div>
 </section>
-<section class="content-section"><div class="section-heading"><div><p class="eyebrow">A FEW MOMENTS</p><h2>Portfolio</h2></div></div><div class="gallery">{% for photo in photographer.portfolio %}<img src="{{ photo }}" alt="Sample portfolio photograph" loading="lazy">{% endfor %}</div></section>
+<section class="content-section"><div class="section-heading"><div><p class="eyebrow">A FEW MOMENTS</p><h2>Portfolio</h2></div></div><div class="gallery">{% for photo in photographer.portfolio %}<img src="{{ photo }}" alt="Portfolio photograph" loading="lazy">{% endfor %}</div></section>
 <section class="content-section"><div class="section-heading"><div><p class="eyebrow">WHAT THEY OFFER</p><h2>Services and starting prices</h2></div></div><div class="pricegrid">{% for service, price in photographer.services.items() %}<div class="pricebox"><strong>{{ service }}</strong><span>₹{{ "{:,}".format(price) }}</span></div>{% endfor %}</div></section>
 <p class="hint">Sample profile for demonstration only. The map link opens a search for the listed city, not an exact studio address.</p>
 {% endblock %}

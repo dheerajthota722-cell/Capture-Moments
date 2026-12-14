@@ -6,7 +6,9 @@ FEATURES
 - New photographer registration has two steps: (1) name, email and password; (2) bio, phone, location and specialization.
 - Existing six demo photographer logins remain supported with their original shared demo password.
 - Registered photographers can edit their name, bio, phone, location and specialization.
-- Registered photographers can upload and delete portfolio images.
+- Registered photographers can upload, replace and delete their profile picture. The uploaded picture appears on their public profile and photographer discovery cards.
+- Registered photographers can upload and delete individual portfolio images; the gallery uses responsive thumbnails.
+- Profile and portfolio image URLs are stored in SQLite and image files are served from the configured upload directory.
 - Photographer service prices are saved in SQLite and restored on later dashboard visits, including for the original demo profiles.
 - Existing photographer discovery, profile, booking, confirmation, price and availability routes are retained.
 - Customer and photographer account details are stored in SQLite; passwords are hashed.
@@ -38,10 +40,26 @@ RENDER SETTINGS
 - Build Command: pip install -r requirements.txt
 - Start Command: gunicorn app:app
 - Add SECRET_KEY with a long random value.
-- Set DATABASE_PATH to a persistent disk path (for example /var/data/capturemoments.db) and mount a Render persistent disk at /var/data. Without persistent storage, account data may be lost on redeploy.
-- Portfolio files are saved under static/uploads; for persistent production uploads, use persistent storage or object storage and configure the upload directory accordingly.
+- Mount a Render persistent disk at /var/data. Set DATABASE_PATH=/var/data/capturemoments.db and UPLOAD_FOLDER=/var/data/uploads. This keeps photographer accounts, profile pictures and portfolio image files across redeploys.
+- The app serves uploaded files from /uploads, so UPLOAD_FOLDER can be outside the project static directory. Without a persistent disk (or external object storage), uploaded files and the SQLite database can be lost when the service is redeployed or its instance is replaced.
 
 PROTOTYPE LIMITATIONS
 - The six sample photographer listings and their demo password are demonstration data.
 - Booking records remain in application memory and reset when the app restarts. Photographer prices and registered-photographer availability are stored in SQLite. The booking workflow itself has been retained; persistent booking storage is a separate future update.
 - For a public production service, add CSRF protection, upload size limits and image validation, rate limiting, password recovery, and persistent database-backed bookings/availability/prices.
+
+
+LATEST UPDATE
+- Photographer portfolio images now display as consistent responsive thumbnail cards (3 columns desktop, 2 columns mobile).
+- Availability supports a single custom date or selected weekdays repeated between a start and end date with identical times.
+- Availability entries are stored in SQLite for demo and registered photographer profiles; booked slots remain unavailable.
+- Recurring weekday range is limited to one year to prevent accidental bulk entries.
+
+
+LATEST PROFILE + PORTFOLIO UPDATE
+- Added photographer profile-picture upload, replacement and delete controls in the photographer dashboard.
+- The actual uploaded profile picture is displayed on the photographer public profile and customer discovery cards. Profiles without a picture show an initial placeholder rather than a stock portrait.
+- Portfolio uploads, replacement-independent individual deletion and responsive gallery display are supported.
+- Both profile and portfolio images use unique filenames and an environment-configurable upload directory.
+- For Render persistence, mount a disk at /var/data and configure DATABASE_PATH=/var/data/capturemoments.db and UPLOAD_FOLDER=/var/data/uploads.
+- Image uploads are limited to 8 MB and accepted extensions are JPG, JPEG, PNG, WEBP and GIF.

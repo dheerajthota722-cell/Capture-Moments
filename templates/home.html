@@ -36,7 +36,7 @@
     <div class="cards">
     {% for p in photographers %}
       <article class="card">
-        <div class="card-photo-wrap"><img class="avatar" src="{{ p.photo }}" alt="Sample profile portrait for {{ p.name }}" loading="lazy"><span class="sample-pill">DEMO PROFILE</span></div>
+        <div class="card-photo-wrap">{% if p.photo %}<img class="avatar" src="{{ p.photo }}" alt="Profile picture of {{ p.name }}" loading="lazy">{% else %}<div class="avatar avatar-placeholder" aria-label="No profile picture">{{ p.name[:1] }}</div>{% endif %}<span class="sample-pill">DEMO PROFILE</span></div>
         <div class="cardbody">
           <div class="card-title-row"><h3>{{ p.name }}</h3><span class="rating">★ {{ p.rating }}</span></div>
           <p class="card-meta"><span class="pin">⌖</span> {{ p.area }} <span class="meta-dot">·</span> {{ p.experience }}</p>
