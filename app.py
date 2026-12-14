@@ -7,8 +7,8 @@ from werkzeug.security import generate_password_hash, check_password_hash
 from werkzeug.utils import secure_filename
 import uuid
 import secrets
-import smtplib
-from email.message import EmailMessage
+import urllib.request
+import urllib.error
 from datetime import timedelta
 from flask import Flask, render_template, request, redirect, url_for, flash, session, send_from_directory
 
@@ -98,42 +98,48 @@ init_db()
 
 
 def send_email(to_email, subject, body):
-    """Send email using Render environment variables; supports TLS and SSL SMTP."""
-    host = os.environ.get("SMTP_HOST", "").strip()
-    username = os.environ.get("SMTP_USERNAME", "").strip()
-    password = os.environ.get("SMTP_PASSWORD", "")
-    sender = os.environ.get("SMTP_FROM", username).strip()
-    if not all([host, username, password, sender, to_email]):
+    """Send email through the Resend API using private Render environment variables."""
+    api_key = os.environ.get("RESEND_API_KEY", "").strip()
+    sender = os.environ.get("RESEND_FROM", "").strip()
+
+    if not api_key or not sender or not to_email:
         missing = [key for key, value in {
-            "SMTP_HOST": host, "SMTP_USERNAME": username,
-            "SMTP_PASSWORD": password, "SMTP_FROM": sender
+            "RESEND_API_KEY": api_key,
+            "RESEND_FROM": sender,
+            "recipient email": to_email,
         }.items() if not value]
-        app.logger.error("Email not sent; missing Render environment variables: %s", ", ".join(missing))
+        app.logger.error("Email not sent; missing configuration: %s", ", ".join(missing))
         return False
 
-    message = EmailMessage()
-    message["Subject"] = subject
-    message["From"] = sender
-    message["To"] = to_email
-    message.set_content(body)
-    port = int(os.environ.get("SMTP_PORT", "587"))
-    security = os.environ.get("SMTP_SECURITY", "starttls").strip().lower()
+    payload = json.dumps({
+        "from": sender,
+        "to": [to_email],
+        "subject": subject,
+        "text": body,
+    }).encode("utf-8")
+    req = urllib.request.Request(
+        "https://api.resend.com/emails",
+        data=payload,
+        headers={
+            "Authorization": f"Bearer {api_key}",
+            "Content-Type": "application/json",
+        },
+        method="POST",
+    )
+
     try:
-        if security == "ssl" or port == 465:
-            with smtplib.SMTP_SSL(host, port, timeout=20) as server:
-                server.login(username, password)
-                server.send_message(message)
-        else:
-            with smtplib.SMTP(host, port, timeout=20) as server:
-                server.ehlo()
-                if security != "none":
-                    server.starttls()
-                    server.ehlo()
-                server.login(username, password)
-                server.send_message(message)
-        return True
+        with urllib.request.urlopen(req, timeout=20) as response:
+            if 200 <= response.status < 300:
+                return True
+            app.logger.error("Resend email request returned HTTP %s", response.status)
+            return False
+    except urllib.error.HTTPError as exc:
+        # Do not log request headers or the API key.
+        error_body = exc.read().decode("utf-8", errors="replace")[:1000]
+        app.logger.error("Resend email delivery failed (HTTP %s): %s", exc.code, error_body)
+        return False
     except Exception as exc:
-        app.logger.exception("Email delivery failed (%s): %s", type(exc).__name__, exc)
+        app.logger.exception("Resend email delivery failed (%s): %s", type(exc).__name__, exc)
         return False
 
 

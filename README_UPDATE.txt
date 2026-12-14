@@ -114,3 +114,12 @@ For Gmail SMTP, create a Google App Password and set these Render environment va
   SMTP_PASSWORD=your-16-character-google-app-password
   SMTP_FROM=your-sender@gmail.com
 After saving variables, manually redeploy/restart the Render service. For SSL instead, use SMTP_PORT=465 and SMTP_SECURITY=ssl. Email OTP cannot be delivered until a valid SMTP provider and credentials are configured.
+
+
+RESEND EMAIL SETTINGS (UPDATED)
+- In Render Environment, set RESEND_API_KEY to your private Resend API key. Do not put it in source code or GitHub.
+- Set RESEND_FROM to a sender address verified in your Resend account, for example: Capture Moments <noreply@your-verified-domain.com>.
+- Remove the old SMTP_HOST, SMTP_PORT, SMTP_SECURITY, SMTP_USERNAME, SMTP_PASSWORD and SMTP_FROM variables if you are no longer using SMTP.
+- Save the environment variables and manually redeploy/restart the Render service.
+- The existing six-digit OTP generation, 10-minute expiry, hashed database storage, five-attempt limit and fail-closed behavior are unchanged.
+- Resend test sender onboarding@resend.dev is restricted; for real users, verify a domain in Resend and use an allowed sender address in RESEND_FROM.
