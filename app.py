@@ -1,6 +1,7 @@
 from datetime import datetime, date
 import os
 import sqlite3
+import json
 from functools import wraps
 from werkzeug.security import generate_password_hash, check_password_hash
 from werkzeug.utils import secure_filename
@@ -29,8 +30,13 @@ def init_db():
             id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL,
             email TEXT NOT NULL UNIQUE, password_hash TEXT NOT NULL,
             bio TEXT DEFAULT '', phone TEXT DEFAULT '', location TEXT DEFAULT '',
-            specialization TEXT DEFAULT '', photo TEXT DEFAULT '', portfolio TEXT DEFAULT '[]'
+            specialization TEXT DEFAULT '', photo TEXT DEFAULT '', portfolio TEXT DEFAULT '[]',
+            slots TEXT DEFAULT '[]'
         )""")
+        # Safely add the slots column to databases created by an older version.
+        columns = {row['name'] for row in db.execute('PRAGMA table_info(photographer_accounts)').fetchall()}
+        if 'slots' not in columns:
+            db.execute("ALTER TABLE photographer_accounts ADD COLUMN slots TEXT DEFAULT '[]'")
 
 init_db()
 
@@ -38,7 +44,6 @@ def allowed_file(filename):
     return "." in filename and filename.rsplit(".", 1)[1].lower() in ALLOWED_EXTENSIONS
 
 def registered_photographers():
-    import json
     with get_db() as db:
         rows = db.execute("SELECT * FROM photographer_accounts ORDER BY id DESC").fetchall()
     result = []
@@ -49,7 +54,7 @@ def registered_photographers():
             "photo": row["photo"] or "https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=600&h=600&fit=crop",
             "portfolio": json.loads(row["portfolio"] or "[]"),
             "services": {x: 0 for x in (row["specialization"].split(",") if row["specialization"] else ["Wedding"])},
-            "slots": []})
+            "slots": json.loads(row["slots"] or "[]")})
     return result
 
 def all_photographers():
@@ -285,6 +290,10 @@ def book(photographer_id):
             return redirect(url_for("book", photographer_id=photographer_id))
 
         slot["available"] = False
+        if photographer.get("account_id"):
+            with get_db() as db:
+                db.execute("UPDATE photographer_accounts SET slots=? WHERE id=?",
+                           (json.dumps(photographer["slots"]), photographer["account_id"]))
         booking = {
             "id": next_booking_id, "photographer_id": photographer_id,
             "photographer_name": photographer["name"], "customer_name": customer_name,
@@ -446,6 +455,12 @@ def add_availability(photographer_id):
         flash("That time slot already exists.", "error")
     else:
         photographer["slots"].append({"date": slot_date, "start": start, "end": end, "available": True})
+        # Registered photographer availability must be stored in SQLite,
+        # because the photographer object is rebuilt from the database on each request.
+        if photographer.get("account_id"):
+            with get_db() as db:
+                db.execute("UPDATE photographer_accounts SET slots=? WHERE id=?",
+                           (json.dumps(photographer["slots"]), photographer["account_id"]))
         flash("Availability added.", "success")
     return redirect(url_for("photographer_dashboard", photographer_id=photographer_id))
 
