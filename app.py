@@ -1,3 +1,6 @@
+import smtplib
+import ssl
+from email.message import EmailMessage
 from datetime import datetime, date
 import os
 import sqlite3
@@ -96,52 +99,41 @@ def init_db():
 
 init_db()
 
-
 def send_email(to_email, subject, body):
-    """Send email through the Resend API using private Render environment variables."""
-    api_key = os.environ.get("RESEND_API_KEY", "").strip()
-    sender = os.environ.get("RESEND_FROM", "").strip()
+    """Send email using Gmail SMTP."""
 
-    if not api_key or not sender or not to_email:
-        missing = [key for key, value in {
-            "RESEND_API_KEY": api_key,
-            "RESEND_FROM": sender,
-            "recipient email": to_email,
-        }.items() if not value]
-        app.logger.error("Email not sent; missing configuration: %s", ", ".join(missing))
+    smtp_host = os.environ.get("SMTP_HOST", "smtp.gmail.com")
+    smtp_port = int(os.environ.get("SMTP_PORT", "587"))
+    smtp_username = os.environ.get("SMTP_USERNAME", "").strip()
+    smtp_password = os.environ.get("SMTP_PASSWORD", "").replace(" ", "")
+    sender = os.environ.get("SMTP_FROM", "").strip()
+
+    if not all([smtp_username, smtp_password, sender, to_email]):
+        app.logger.error("Missing Gmail SMTP configuration")
         return False
 
-    payload = json.dumps({
-        "from": sender,
-        "to": [to_email],
-        "subject": subject,
-        "text": body,
-    }).encode("utf-8")
-    req = urllib.request.Request(
-        "https://api.resend.com/emails",
-        data=payload,
-        headers={
-            "Authorization": f"Bearer {api_key}",
-            "Content-Type": "application/json",
-        },
-        method="POST",
-    )
+    message = EmailMessage()
+    message["Subject"] = subject
+    message["From"] = sender
+    message["To"] = to_email
+    message.set_content(body)
 
     try:
-        with urllib.request.urlopen(req, timeout=20) as response:
-            if 200 <= response.status < 300:
-                return True
-            app.logger.error("Resend email request returned HTTP %s", response.status)
-            return False
-    except urllib.error.HTTPError as exc:
-        # Do not log request headers or the API key.
-        error_body = exc.read().decode("utf-8", errors="replace")[:1000]
-        app.logger.error("Resend email delivery failed (HTTP %s): %s", exc.code, error_body)
-        return False
-    except Exception as exc:
-        app.logger.exception("Resend email delivery failed (%s): %s", type(exc).__name__, exc)
-        return False
+        with smtplib.SMTP(smtp_host, smtp_port, timeout=20) as server:
+            server.ehlo()
+            server.starttls(context=ssl.create_default_context())
+            server.ehlo()
+            server.login(smtp_username, smtp_password)
+            server.send_message(message)
 
+        app.logger.info("Email sent successfully")
+        return True
+
+    except Exception as exc:
+        app.logger.exception(
+            "Gmail SMTP email delivery failed: %s", exc
+        )
+        return False
 
 def begin_email_otp(email, purpose, pending_data):
     code = f"{secrets.randbelow(1000000):06d}"
