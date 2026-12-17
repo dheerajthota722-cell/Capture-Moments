@@ -56,3 +56,140 @@
 .calendar-day.selected{background:var(--plum2);color:#fff;border-color:var(--plum2)}
 .selected-date-summary{margin:4px 0 12px;color:#76535d;font-size:12px;font-weight:700;overflow-wrap:anywhere}
 @media(max-width:430px){.month-calendar{gap:4px;padding:8px}.calendar-day{min-height:34px;padding:4px;font-size:12px}.gallery{grid-template-columns:repeat(2,minmax(0,1fr))}.gallery img{height:135px}}
+
+/* Customer feedback */
+.feedback-form{margin-top:20px}
+.star-rating{display:flex;flex-direction:row-reverse;justify-content:flex-end;gap:5px;margin:2px 0 14px}
+.star-rating input{position:absolute;opacity:0;width:1px;height:1px}
+.star-rating label{font-size:34px;line-height:1.2;color:#c9bdba;cursor:pointer}
+.star-rating input:checked~label,.star-rating label:hover,.star-rating label:hover~label{color:#d69a35}
+.star-rating input:focus-visible+label{outline:2px solid #8a626b;outline-offset:3px}
+.review-stars{color:#d69a35;letter-spacing:2px}
+
+/* Compact notifications with per-user delete controls */
+.notification-item{display:flex;align-items:flex-start;justify-content:space-between;gap:16px;padding:12px 14px;margin:10px 0;border:1px solid var(--line,#e7e1dc);border-radius:12px;background:rgba(255,255,255,.55)}
+.notification-copy{min-width:0;flex:1}
+.notification-copy p{margin:5px 0 4px;overflow-wrap:anywhere}
+.notification-copy small{color:#8b8382;font-size:.78rem}
+.notification-delete{padding:7px 11px;font-size:.82rem;white-space:nowrap;background:#f5eeee;color:#8c444b;border:1px solid #ead6d8;border-radius:8px}
+.notification-delete:hover{background:#ead6d8}
+
+
+/* Attractive availability cards and customer reviews */
+.availability-card-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(215px,1fr));gap:14px;margin-top:16px}
+.availability-card{min-width:0;padding:17px;border:1px solid #e8ddd8;border-radius:16px;background:linear-gradient(145deg,#fffdfb,#f8f0eb);box-shadow:0 5px 16px rgba(48,36,59,.045);transition:transform .2s,box-shadow .2s}
+.availability-card:hover{transform:translateY(-3px);box-shadow:0 10px 24px rgba(48,36,59,.09)}
+.availability-date{display:flex;align-items:center;gap:12px;padding-bottom:13px;border-bottom:1px solid #eadfda}
+.availability-day{display:grid;place-items:center;width:49px;height:49px;border-radius:13px;background:#4b3853;color:#fff;font-family:'Playfair Display',Georgia,serif;font-size:23px;font-weight:700}
+.availability-month-year{color:#554957;font-size:14px;font-weight:700}
+.availability-times{display:grid;grid-template-columns:1fr 1fr;gap:10px;padding:14px 0 11px}
+.availability-times div{display:grid;gap:3px}
+.availability-times span{color:#9a8585;font-size:9px;font-weight:700;letter-spacing:1.2px}
+.availability-times strong{color:#49394d;font-size:16px;font-variant-numeric:tabular-nums}
+.availability-status{display:flex;align-items:center;gap:7px;color:#247b57;font-size:11px;font-weight:700}
+.availability-status .status-dot{background:#29976a}
+.availability-card.is-booked{background:linear-gradient(145deg,#fffdfb,#f7eeee)}
+.availability-card.is-booked .availability-day{background:#8e555b}
+.availability-card.is-booked .availability-status{color:#b84d4d}
+.availability-card.is-booked .availability-status .status-dot{background:#b84d4d}
+.profile-reviews{display:grid;grid-template-columns:repeat(auto-fit,minmax(250px,1fr));gap:14px}
+.review-card{padding:18px;border:1px solid var(--line);border-radius:15px;background:var(--paper)}
+.review-card-heading{display:flex;justify-content:space-between;align-items:center;gap:12px}
+.review-card p{margin:12px 0;color:#625c66}
+.review-card small{color:#938994;font-size:11px}
+@media(max-width:480px){.availability-card-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}.availability-card{padding:12px}.availability-day{width:42px;height:42px;font-size:20px}.availability-month-year{font-size:12px}.availability-times{gap:6px}.availability-times strong{font-size:14px}}
+
+
+/* Customer booking slot picker: date tiles and clear session details */
+.booking-slot-section{margin:8px 0 20px;padding:19px;border:1px solid #e8ddd8;border-radius:18px;background:linear-gradient(145deg,#fffdfb,#f7efeb)}
+.booking-slot-heading{display:flex;align-items:center;gap:12px;margin-bottom:15px}
+.booking-slot-icon{display:grid;place-items:center;width:42px;height:42px;border-radius:13px;background:#493654;color:#fff;font-size:22px}
+.booking-slot-heading strong,.booking-slot-heading small{display:block}
+.booking-slot-heading small{color:var(--muted);font-size:12px}
+.booking-slot-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:11px}
+.booking-slot-card{position:relative;display:flex!important;align-items:center;gap:12px;min-width:0;padding:12px;border:1px solid #e6d9d4;border-radius:13px;background:#fff;cursor:pointer;transition:.18s ease}
+.booking-slot-card:hover{border-color:#b58b91;transform:translateY(-2px);box-shadow:0 7px 18px rgba(48,36,59,.07)}
+.booking-slot-card:has(input:checked){border:2px solid #59415f;background:#fbf5f3;box-shadow:0 0 0 3px rgba(89,65,95,.09)}
+.booking-slot-card input{position:absolute;opacity:0;pointer-events:none}
+.booking-slot-date{display:flex;flex-direction:column;align-items:center;justify-content:center;flex:0 0 55px;min-height:58px;border-radius:11px;background:#493654;color:#fff}
+.booking-slot-date strong{font-family:'Playfair Display',serif;font-size:23px;line-height:1.1}
+.booking-slot-date span{font-size:10px;color:#f0deda}
+.booking-slot-info{display:grid;gap:4px;min-width:0}
+.booking-slot-info b{font-size:12px;overflow-wrap:anywhere}
+.booking-slot-info small{color:#8b777c;font-size:9px;font-weight:700;letter-spacing:.35px}
+.booking-slot-check{display:none;margin-left:auto;color:#247b57;font-size:18px;font-weight:800}
+.booking-slot-card:has(input:checked) .booking-slot-check{display:block}
+.booking-slot-selected{margin:13px 0 0;padding:9px 12px;border-radius:9px;background:#efe7ed;color:#57425d;font-size:12px;font-weight:700}
+.booking-slot-empty{grid-column:1/-1;padding:22px;text-align:center;border:1px dashed #d7c5c2;border-radius:12px;background:#fff}
+.booking-slot-empty p{margin:4px 0;color:var(--muted);font-size:12px}
+.booking-guidance{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin:4px 0 18px}
+.booking-guidance-item{padding:13px;border:1px solid var(--line);border-radius:13px;background:#fffaf6}
+.booking-guidance-item strong{display:block;margin-bottom:3px;color:#4b3853;font-size:12px}
+.booking-guidance-item span{display:block;color:#817780;font-size:11px;line-height:1.45}
+@media(max-width:620px){.booking-slot-grid{grid-template-columns:1fr}.booking-guidance{grid-template-columns:1fr}.booking-slot-card{padding:10px}}
+
+
+/* PIXORA brand refresh */
+.brand{display:flex;align-items:center;gap:10px;text-decoration:none}
+.brand-mark{display:grid;place-items:center;width:38px;height:38px;border-radius:12px;background:linear-gradient(140deg,#59415f,#9c6b76);color:#fff;font-family:'Playfair Display',serif;font-size:23px;font-weight:800;box-shadow:0 5px 14px rgba(73,54,84,.18)}
+.brand-word{font-family:'Playfair Display',Georgia,serif;font-size:27px;font-weight:800;letter-spacing:-1.2px;color:#30243a}
+footer strong{font-family:'Playfair Display',Georgia,serif;font-size:22px;letter-spacing:-.6px}
+
+/* Spacious booking page with an editorial photo panel */
+.booking-page{display:grid;grid-template-columns:minmax(0,1.08fr) minmax(330px,.82fr);gap:30px;align-items:start}
+.booking-main{min-width:0}
+.booking-main>h1{font-family:'Playfair Display',Georgia,serif;font-size:clamp(34px,4vw,46px);letter-spacing:-1px;margin:12px 0}
+.booking-main>p:not(.eyebrow){color:#645b65;margin-bottom:24px}
+.booking-form{width:100%;max-width:none}
+.booking-visual{position:sticky;top:28px;min-width:0;margin-top:4px;padding:13px;border:1px solid #e9dfd9;border-radius:24px;background:#fffaf6;box-shadow:0 18px 48px rgba(48,36,59,.09)}
+.booking-visual-image{position:relative;background-size:cover;background-position:center;border-radius:17px;overflow:hidden}
+.booking-visual-main{height:360px;background-image:linear-gradient(180deg,rgba(31,22,35,.02),rgba(31,22,35,.24)),url('https://images.unsplash.com/photo-1537633552985-df8429e8048b?auto=format&fit=crop&w=1000&q=85')}
+.booking-image-tag{position:absolute;left:17px;bottom:17px;padding:9px 12px;border:1px solid rgba(255,255,255,.6);border-radius:30px;background:rgba(35,27,39,.32);color:#fff;font-size:9px;font-weight:700;letter-spacing:1.7px;backdrop-filter:blur(8px)}
+.booking-visual-bottom{display:grid;grid-template-columns:.9fr 1.1fr;gap:12px;margin-top:12px}
+.booking-visual-small{min-height:170px;background-image:url('https://images.unsplash.com/photo-1519741497674-611481863552?auto=format&fit=crop&w=700&q=85')}
+.booking-visual-note{display:flex;flex-direction:column;justify-content:center;padding:16px;border-radius:16px;background:#f1e8e2}
+.booking-note-icon{color:#a36f70;font-size:24px}
+.booking-note-title{margin:8px 0 0!important;color:#4c3b50;font-size:15px;font-weight:600}
+.booking-note-script{margin:0!important;color:#9b6872;font-family:'Playfair Display',Georgia,serif;font-size:25px;font-style:italic;line-height:1.2}
+.booking-note-caption{margin-top:11px;color:#81747d;font-size:11px;line-height:1.55}
+.booking-visual-footer{display:flex;justify-content:space-between;gap:10px;padding:14px 4px 2px;color:#8a7a82;font-size:9px;font-weight:700;letter-spacing:1.5px}
+.booking-visual-footer span:first-child{color:#493650;font-family:'Playfair Display',serif;font-size:15px;letter-spacing:1px}
+@media(max-width:900px){.booking-page{grid-template-columns:1fr}.booking-visual{position:static;max-width:620px;margin:10px auto 0;width:100%}.booking-visual-main{height:300px}}
+@media(max-width:520px){.booking-page{gap:20px}.booking-visual{padding:9px;border-radius:18px}.booking-visual-main{height:230px}.booking-visual-bottom{grid-template-columns:1fr 1fr;gap:8px}.booking-visual-small{min-height:145px}.booking-visual-note{padding:11px}.booking-note-script{font-size:20px}.booking-visual-footer{font-size:8px;letter-spacing:1px}}
+
+/* Pixora identity, responsive navigation and account pages */
+.brand-mark{width:42px;height:42px;border:0;border-radius:13px;background:linear-gradient(145deg,#e9c7bd,#c18f91);color:#30243b;padding:7px;box-shadow:0 5px 15px rgba(0,0,0,.14)}
+.brand-mark svg{display:block;width:100%;height:100%}
+.brand-word{font-family:'Playfair Display',Georgia,serif;font-size:25px;letter-spacing:.2px}
+body{background:radial-gradient(ellipse at 8% 0%,rgba(226,203,192,.28),transparent 34%),radial-gradient(ellipse at 95% 35%,rgba(206,184,202,.16),transparent 30%),var(--cream)}
+.topbar{gap:20px;flex-wrap:wrap}
+.topbar nav{display:flex;align-items:center;justify-content:flex-end;gap:clamp(12px,2vw,25px);flex-wrap:wrap}
+.topbar nav a{white-space:nowrap}
+.profile-details{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin:22px 0}
+.profile-details>div{padding:15px;border:1px solid var(--line);border-radius:12px;background:#fffaf6;min-width:0}
+.profile-details dt{font-size:10px;font-weight:700;letter-spacing:1.2px;color:#96777a;text-transform:uppercase}
+.profile-details dd{margin:5px 0 0;font-weight:600;overflow-wrap:anywhere}
+.button-danger{background:#f5eeee!important;color:#8c444b!important;border:1px solid #ead6d8!important}
+.button-danger:hover{background:#ead6d8!important}
+.availability-card form{margin-top:12px}
+.availability-card form button{width:100%}
+@media(max-width:760px){
+ .topbar{align-items:flex-start;padding:13px 22px}
+ .topbar nav{justify-content:flex-start;width:100%;gap:10px 17px}
+ .booking-page{grid-template-columns:1fr}
+ .booking-visual{position:relative;top:auto;order:2}
+ .booking-visual-main{height:280px}
+}
+@media(max-width:560px){
+ .topbar{padding:12px 15px}
+ .topbar nav{gap:8px 13px}
+ .topbar nav a{font-size:11px}
+ .brand-word{font-size:22px}
+ .booking-page{gap:18px}
+ .booking-visual{padding:9px;border-radius:18px}
+ .booking-visual-main{height:230px}
+ .booking-visual-bottom{grid-template-columns:1fr 1fr}
+ .booking-visual-small{min-height:145px}
+ .booking-note-script{font-size:20px}
+ .profile-details{grid-template-columns:1fr}
+}

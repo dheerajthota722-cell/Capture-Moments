@@ -40,7 +40,7 @@
         <div class="cardbody">
           <div class="card-title-row"><h3>{{ p.name }}</h3><span class="rating">★ {{ p.rating }}</span></div>
           <p class="card-meta"><span class="pin">⌖</span> {{ p.area }} <span class="meta-dot">·</span> {{ p.experience }}</p>
-          <p class="review-line">{{ p.reviews }} sample reviews</p>
+          <p class="review-line">{% if p.is_registered %}{{ p.reviews }} review{% if p.reviews != 1 %}s{% endif %}{% else %}{{ p.reviews }} sample reviews{% endif %}</p>
           <p class="card-about">{{ p.about }}</p>
           <p class="availability-tag {% if p.slots|selectattr('available')|list %}available{% else %}unavailable{% endif %}"><span class="status-dot"></span>{% if p.slots|selectattr('available')|list %}Availability listed{% else %}No slots currently listed{% endif %}</p>
           <div class="card-actions"><a class="button" href="{{ url_for('photographer_detail', photographer_id=p.id) }}">View profile <span>→</span></a><a class="location-link" href="https://www.google.com/maps/search/?api=1&query={{ p.area|urlencode }}" target="_blank" rel="noopener noreferrer">View location ↗</a></div>

@@ -3,18 +3,26 @@
 <div class="successpanel">
   <p class="eyebrow">BOOKING REQUEST CREATED</p>
   <h1>Your booking request has been received.</h1>
-  <p>Booking reference: <strong>CM-{{ "%05d"|format(booking.id) }}</strong></p>
+  <p>Booking reference: <strong>PX-{{ "%05d"|format(booking.id) }}</strong></p>
   <p>Photographer: {{ booking.photographer_name }}</p>
   <p>Service: {{ booking.service }}</p>
   <p>Date and time: {{ booking.date }} · {{ booking.start }}–{{ booking.end }}</p>
   <p>Venue: {{ booking.venue_type }}</p>
   <p>Address: {{ booking.event_address }}</p>
   <h2>Total price: ₹{{ "{:,}".format(booking.price) }}</h2>
-  <h2>Advance to pay: ₹{{ "{:,}".format(booking.advance_amount) }} ({{ booking.advance_percentage }}%)</h2>
-  <p><strong>Payment status:</strong> {{ booking.payment_status }}</p>
-  <p class="hint">A booking notification with these details has been saved for you and the photographer. Email copies are sent when SMTP email delivery is configured.</p>
-  {% if photographer.qr_code %}<section class="panel"><h2>Photographer's UPI QR code</h2><p>Scan to pay ₹{{ "{:,}".format(booking.advance_amount) }} to {{ photographer.name }}.</p><img src="{{ photographer.qr_code }}" alt="{{ photographer.name }} UPI QR code" style="display:block;width:240px;max-width:100%;height:auto;object-fit:contain;border:1px solid #ddd;border-radius:12px;padding:8px;margin:12px auto"></section>{% else %}<p class="hint">This photographer has not uploaded a UPI QR code. Contact them to arrange payment.</p>{% endif %}
-  <p class="hint">Online payment and verified QR payment will be connected in the payment-integration stage. This booking is not payment-confirmed yet. Do not treat this page as proof of payment.</p>
+  <section class="panel">
+    <h2>Advance amount (demo only)</h2>
+    <p>Illustrative advance amount: <strong>₹{{ "{:,}".format(booking.advance_amount) }}</strong> ({{ booking.advance_percentage }}% of total price).</p>
+    <p class="hint">This is a demonstration project. No online or offline payment is required or collected.</p>
+  </section>
+  <p><strong>Payment:</strong> Not collected — demo project</p>
+  <p><strong>Booking status:</strong> {{ booking.status }}</p>
+  <p class="hint">A booking notification has been saved for you and the photographer. Email/SMS notifications are temporarily disabled.</p>
+  <section class="panel">
+    <h2>Photographer contact</h2>
+    <p>Phone number: {% if photographer.phone %}<a href="tel:{{ photographer.phone }}">{{ photographer.phone }}</a>{% else %}Not provided by the photographer{% endif %}</p>
+  </section>
+  <p class="hint">The photographer can mark the booking as completed after the service. You can then submit your star rating and review from your dashboard.</p>
   <a class="button" href="{{ url_for('customer_dashboard') }}">View my bookings</a>
 </div>
 {% endblock %}

@@ -1,7 +1,4 @@
-import smtplib
-import ssl
-from email.message import EmailMessage
-from datetime import datetime, date
+from datetime import datetime, date, timedelta
 import os
 import sqlite3
 import json
@@ -9,14 +6,25 @@ from functools import wraps
 from werkzeug.security import generate_password_hash, check_password_hash
 from werkzeug.utils import secure_filename
 import uuid
-import secrets
 import urllib.request
 import urllib.error
-from datetime import timedelta
 from flask import Flask, render_template, request, redirect, url_for, flash, session, send_from_directory
 
 app = Flask(__name__)
 app.secret_key = os.environ.get("SECRET_KEY", "dev-only-change-this-secret-key")
+app.config.update(
+    SESSION_COOKIE_NAME="pixora_session",
+    SESSION_COOKIE_HTTPONLY=True,
+    SESSION_COOKIE_SAMESITE="Lax",
+    SESSION_COOKIE_PATH="/",
+    SESSION_COOKIE_SECURE=os.environ.get("SESSION_COOKIE_SECURE", "0").lower() in ("1", "true", "yes"),
+    SESSION_REFRESH_EACH_REQUEST=True,
+    PERMANENT_SESSION_LIFETIME=timedelta(days=30),
+)
+# Keep the signing key stable between reloads/restarts. Set SECRET_KEY in production
+# (for example, as a persistent Render environment variable) and never rotate it
+# during normal deployments, otherwise existing browser sessions cannot be decoded.
+
 DATABASE = os.environ.get("DATABASE_PATH", os.path.join(os.path.dirname(__file__), "capturemoments.db"))
 UPLOAD_FOLDER = os.environ.get("UPLOAD_FOLDER", os.path.join(os.path.dirname(__file__), "static", "uploads"))
 app.config["MAX_CONTENT_LENGTH"] = 8 * 1024 * 1024
@@ -24,7 +32,9 @@ os.makedirs(UPLOAD_FOLDER, exist_ok=True)
 ALLOWED_EXTENSIONS = {"png", "jpg", "jpeg", "webp", "gif"}
 
 def get_db():
-    connection = sqlite3.connect(DATABASE)
+    # Wait briefly for another request to finish its SQLite transaction.
+    connection = sqlite3.connect(DATABASE, timeout=20)
+    connection.execute("PRAGMA busy_timeout = 20000")
     connection.row_factory = sqlite3.Row
     return connection
 
@@ -86,82 +96,46 @@ def init_db():
             payment_status TEXT NOT NULL DEFAULT 'Pending',
             created_at TEXT NOT NULL
         )""")
-        db.execute("""CREATE TABLE IF NOT EXISTS email_otps (
-            id INTEGER PRIMARY KEY AUTOINCREMENT, email TEXT NOT NULL,
-            purpose TEXT NOT NULL, code_hash TEXT NOT NULL, expires_at TEXT NOT NULL,
-            attempts INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL
-        )""")
         db.execute("""CREATE TABLE IF NOT EXISTS notifications (
             id INTEGER PRIMARY KEY AUTOINCREMENT, email TEXT NOT NULL,
             role TEXT NOT NULL, title TEXT NOT NULL, message TEXT NOT NULL,
             booking_id INTEGER, created_at TEXT NOT NULL, is_read INTEGER NOT NULL DEFAULT 0
         )""")
+        db.execute("""CREATE TABLE IF NOT EXISTS feedback (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            booking_id INTEGER NOT NULL UNIQUE,
+            photographer_id INTEGER NOT NULL,
+            customer_name TEXT NOT NULL,
+            customer_email TEXT NOT NULL,
+            rating INTEGER NOT NULL CHECK(rating BETWEEN 1 AND 5),
+            description TEXT NOT NULL,
+            created_at TEXT NOT NULL
+        )""")
+        # Per-account archive flags: hiding an event never deletes the other user's record.
+        booking_columns = {row['name'] for row in db.execute('PRAGMA table_info(bookings)').fetchall()}
+        if 'hidden_by_photographer' not in booking_columns:
+            db.execute("ALTER TABLE bookings ADD COLUMN hidden_by_photographer INTEGER NOT NULL DEFAULT 0")
+        if 'hidden_by_customer' not in booking_columns:
+            db.execute("ALTER TABLE bookings ADD COLUMN hidden_by_customer INTEGER NOT NULL DEFAULT 0")
+        feedback_columns = {row['name'] for row in db.execute('PRAGMA table_info(feedback)').fetchall()}
+        if 'hidden_by_customer' not in feedback_columns:
+            db.execute("ALTER TABLE feedback ADD COLUMN hidden_by_customer INTEGER NOT NULL DEFAULT 0")
+        # Do not rewrite existing booking/payment statuses during startup.
+        # This preserves records created by earlier deployments.
 
 init_db()
-
-def send_email(to_email, subject, body):
-    """Send email using Gmail SMTP."""
-
-    smtp_host = os.environ.get("SMTP_HOST", "smtp.gmail.com")
-    smtp_port = int(os.environ.get("SMTP_PORT", "587"))
-    smtp_username = os.environ.get("SMTP_USERNAME", "").strip()
-    smtp_password = os.environ.get("SMTP_PASSWORD", "").replace(" ", "")
-    sender = os.environ.get("SMTP_FROM", "").strip()
-
-    if not all([smtp_username, smtp_password, sender, to_email]):
-        app.logger.error("Missing Gmail SMTP configuration")
-        return False
-
-    message = EmailMessage()
-    message["Subject"] = subject
-    message["From"] = sender
-    message["To"] = to_email
-    message.set_content(body)
-
-    try:
-        with smtplib.SMTP(smtp_host, smtp_port, timeout=20) as server:
-            server.ehlo()
-            server.starttls(context=ssl.create_default_context())
-            server.ehlo()
-            server.login(smtp_username, smtp_password)
-            server.send_message(message)
-
-        app.logger.info("Email sent successfully")
-        return True
-
-    except Exception as exc:
-        app.logger.exception(
-            "Gmail SMTP email delivery failed: %s", exc
-        )
-        return False
-
-def begin_email_otp(email, purpose, pending_data):
-    code = f"{secrets.randbelow(1000000):06d}"
-    now = datetime.now()
-    with get_db() as db:
-        db.execute("DELETE FROM email_otps WHERE email=? AND purpose=?", (email, purpose))
-        db.execute("INSERT INTO email_otps(email,purpose,code_hash,expires_at,created_at) VALUES(?,?,?,?,?)",
-                   (email, purpose, generate_password_hash(code), (now + timedelta(minutes=10)).isoformat(), now.isoformat()))
-    if not send_email(email, "Your Capture Moments verification code", f"Your verification code is {code}. It expires in 10 minutes. If you did not request this, ignore this email."):
-        with get_db() as db:
-            db.execute("DELETE FROM email_otps WHERE email=? AND purpose=?", (email, purpose))
-        return False
-    session["pending_otp_action"] = purpose
-    session["pending_otp_data"] = pending_data
-    session["pending_otp_email"] = email
-    return True
 
 
 def create_notification(email, role, title, message, booking_id=None):
     with get_db() as db:
         db.execute("INSERT INTO notifications(email,role,title,message,booking_id,created_at) VALUES(?,?,?,?,?,?)",
                    (email, role, title, message, booking_id, datetime.now().isoformat(timespec="seconds")))
-    send_email(email, title, message)
+    # Email/SMS delivery is intentionally disabled for now; keep in-app notifications only.
 
 
-def get_notifications(email):
+def get_notifications(email, role):
     with get_db() as db:
-        rows = db.execute("SELECT * FROM notifications WHERE lower(email)=lower(?) ORDER BY id DESC LIMIT 20", (email,)).fetchall()
+        rows = db.execute("SELECT * FROM notifications WHERE lower(email)=lower(?) AND role=? ORDER BY id DESC LIMIT 20", (email, role)).fetchall()
     return [dict(row) for row in rows]
 
 
@@ -200,10 +174,28 @@ def registered_photographers():
         result.append({"id": 100000 + row["id"], "account_id": row["id"], "name": row["name"],
             "email": row["email"], "area": row["location"] or "Not specified", "rating": "New",
             "reviews": 0, "experience": "New photographer", "about": row["bio"],
-            "photo": row["photo"] or "", "qr_code": row["qr_code"] or "",
+            "photo": row["photo"] or "", "phone": row["phone"] or "",
             "portfolio": json.loads(row["portfolio"] or "[]"),
             "services": {x: 0 for x in (row["specialization"].split(",") if row["specialization"] else ["Wedding"])},
             "slots": json.loads(row["slots"] or "[]")})
+    # Attach live customer ratings to registered photographer profiles.
+    with get_db() as db:
+        rating_rows = db.execute("""
+            SELECT photographer_id, ROUND(AVG(rating), 1) AS average_rating,
+                   COUNT(*) AS review_count
+            FROM feedback GROUP BY photographer_id
+        """).fetchall()
+    rating_summary = {row["photographer_id"]: row for row in rating_rows}
+    for profile in result:
+        summary = rating_summary.get(profile["id"])
+        if summary:
+            profile["rating"] = float(summary["average_rating"])
+            profile["reviews"] = int(summary["review_count"])
+            profile["is_registered"] = True
+        else:
+            profile["rating"] = 0
+            profile["reviews"] = 0
+            profile["is_registered"] = True
     return result
 
 def apply_saved_prices(profiles):
@@ -225,7 +217,7 @@ def all_photographers():
     saved_slots = {}
     for row in rows:
         saved_slots.setdefault(row["photographer_id"], []).append({
-            "date": row["slot_date"], "start": row["start_time"],
+            "id": row["id"], "date": row["slot_date"], "start": row["start_time"],
             "end": row["end_time"], "available": bool(row["available"])
         })
     for profile in profiles:
@@ -234,6 +226,15 @@ def all_photographers():
         for slot in saved_slots.get(profile["id"], []):
             merged[(slot["date"], slot["start"])] = slot
         profile["slots"] = sorted(merged.values(), key=lambda slot: (slot["date"], slot["start"]))
+        for slot in profile["slots"]:
+            try:
+                slot["display_date"] = date.fromisoformat(slot["date"]).strftime("%d %B %Y")
+                slot["day_number"] = date.fromisoformat(slot["date"]).strftime("%d")
+                slot["month_year"] = date.fromisoformat(slot["date"]).strftime("%B %Y")
+            except (TypeError, ValueError):
+                slot["display_date"] = slot["date"]
+                slot["day_number"] = slot["date"]
+                slot["month_year"] = ""
     return profiles
 
 def get_photographer(photographer_id):
@@ -335,9 +336,9 @@ photographers = [
 @app.route("/")
 def index():
     """Send each signed-in role to its own landing page, repairing stale photographer IDs."""
-    if session.get("role") == "customer":
-        return redirect(url_for("home"))
-    if session.get("role") == "photographer":
+    if session.get("role") == "customer" and session.get("user_id") and session.get("email"):
+        return redirect(url_for("home", mode="all"))
+    if session.get("role") == "photographer" and session.get("user_id"):
         if session.get("photographer_account_id"):
             canonical_id = 100000 + int(session["photographer_account_id"])
             session["photographer_id"] = canonical_id
@@ -360,13 +361,12 @@ def customer_login():
         with get_db() as db:
             customer = db.execute("SELECT * FROM customers WHERE email = ?", (email,)).fetchone()
         if customer and check_password_hash(customer["password_hash"], password):
-            pending = {"user_id": customer["id"], "name": customer["name"], "email": customer["email"], "role": "customer"}
-            if begin_email_otp(email, "login_customer", pending):
-                flash("A verification code has been sent to your email.", "success")
-                return redirect(url_for("verify_email_otp"))
-            flash("Email verification could not be sent. Configure SMTP settings on Render and try again.", "error")
-        else:
-            flash("Incorrect email or password.", "error")
+            session.clear()
+            session.update(user_id=customer["id"], name=customer["name"], email=customer["email"], role="customer")
+            session.permanent = True
+            flash("Welcome back! You are now logged in.", "success")
+            return redirect(url_for("home"))
+        flash("Incorrect email or password.", "error")
     return render_template("login.html", account_type="Customer", register=False)
 
 @app.route("/register/customer", methods=["GET", "POST"])
@@ -378,73 +378,18 @@ def customer_register():
         if not name or not email or len(password) < 8:
             flash("Enter your name, a valid email and a password with at least 8 characters.", "error")
             return render_template("register.html")
-        with get_db() as db:
-            exists = db.execute("SELECT 1 FROM customers WHERE email=?", (email,)).fetchone()
-        if exists:
-            flash("An account with this email already exists. Please log in.", "error")
-            return render_template("register.html")
-        pending = {"name": name, "email": email, "password_hash": generate_password_hash(password)}
-        if begin_email_otp(email, "register_customer", pending):
-            flash("A verification code has been sent to your email. Verify it to finish registration.", "success")
-            return redirect(url_for("verify_email_otp"))
-        flash("Email verification could not be sent. Configure SMTP settings on Render and try again.", "error")
-    return render_template("register.html")
-
-@app.route("/verify-email", methods=["GET", "POST"])
-def verify_email_otp():
-    purpose = session.get("pending_otp_action")
-    email = session.get("pending_otp_email")
-    if not purpose or not email:
-        flash("Start registration or login again to request a verification code.", "error")
-        return redirect(url_for("login_choice"))
-    if request.method == "POST":
-        code = request.form.get("code", "").strip()
-        with get_db() as db:
-            row = db.execute("SELECT * FROM email_otps WHERE email=? AND purpose=? ORDER BY id DESC LIMIT 1", (email, purpose)).fetchone()
-            if row and row["attempts"] < 5 and datetime.fromisoformat(row["expires_at"]) > datetime.now() and check_password_hash(row["code_hash"], code):
-                db.execute("DELETE FROM email_otps WHERE email=? AND purpose=?", (email, purpose))
-                valid = True
-            else:
-                valid = False
-                if row:
-                    db.execute("UPDATE email_otps SET attempts=attempts+1 WHERE id=?", (row["id"],))
-        if not valid:
-            flash("The code is invalid, expired, or too many attempts were made. Please start again.", "error")
-            return render_template("verify_email.html", email=email)
-        pending = session.pop("pending_otp_data", {})
-        session.pop("pending_otp_action", None)
-        session.pop("pending_otp_email", None)
-        if purpose == "register_customer":
-            try:
-                with get_db() as db:
-                    cur = db.execute("INSERT INTO customers(name,email,password_hash) VALUES(?,?,?)", (pending["name"], pending["email"], pending["password_hash"]))
-                session.clear()
-                session.update(user_id=cur.lastrowid, name=pending["name"], email=pending["email"], role="customer")
-                flash("Email verified. Your customer account has been created.", "success")
-                return redirect(url_for("home"))
-            except sqlite3.IntegrityError:
-                flash("An account with this email already exists. Please log in.", "error")
-                return redirect(url_for("customer_login"))
-        if purpose == "register_photographer":
-            try:
-                with get_db() as db:
-                    cur = db.execute("INSERT INTO photographer_accounts(name,email,password_hash) VALUES(?,?,?)", (pending["name"], pending["email"], pending["password_hash"]))
-                session.clear()
-                session.update(user_id=100000 + cur.lastrowid, photographer_id=100000 + cur.lastrowid,
-                               photographer_account_id=cur.lastrowid, name=pending["name"], email=pending["email"],
-                               role="photographer", photographer_registration_step=2)
-                flash("Email verified. Complete your photographer profile and upload your UPI QR code.", "success")
-                return redirect(url_for("photographer_register_profile"))
-            except sqlite3.IntegrityError:
-                flash("An account with this email already exists. Please log in.", "error")
-                return redirect(url_for("photographer_register"))
-        session.clear()
-        session.update(**pending)
-        flash("Email verified. You are now securely logged in.", "success")
-        if session.get("role") == "customer":
+        try:
+            with get_db() as db:
+                cur = db.execute("INSERT INTO customers(name,email,password_hash) VALUES(?,?,?)",
+                                 (name, email, generate_password_hash(password)))
+            session.clear()
+            session.update(user_id=cur.lastrowid, name=name, email=email, role="customer")
+            session.permanent = True
+            flash("Your customer account has been created successfully.", "success")
             return redirect(url_for("home"))
-        return redirect(url_for("photographer_dashboard", photographer_id=session["photographer_id"]))
-    return render_template("verify_email.html", email=email)
+        except sqlite3.IntegrityError:
+            flash("An account with this email already exists. Please log in.", "error")
+    return render_template("register.html")
 
 @app.route("/login/photographer", methods=["GET", "POST"])
 def photographer_login():
@@ -456,21 +401,24 @@ def photographer_login():
         if demo and password == "Capture@123":
             session.clear()
             session.update(user_id=demo["id"], photographer_id=demo["id"], name=demo["name"], email=email, role="photographer", demo_account=True)
-            flash("Demo photographer login successful. Registered accounts require email verification.", "success")
+            session.permanent = True
+            flash("Demo photographer login successful.", "success")
             return redirect(url_for("photographer_dashboard", photographer_id=demo["id"]))
         with get_db() as db:
             account = db.execute("SELECT * FROM photographer_accounts WHERE email=?", (email,)).fetchone()
         if account and check_password_hash(account["password_hash"], password):
             photographer_id = 100000 + account["id"]
-            pending = {"user_id": photographer_id, "photographer_id": photographer_id,
-                       "photographer_account_id": account["id"], "name": account["name"],
-                       "email": account["email"], "role": "photographer"}
-            if begin_email_otp(email, "login_photographer", pending):
-                flash("A verification code has been sent to your email.", "success")
-                return redirect(url_for("verify_email_otp"))
-            flash("Email verification could not be sent. Configure SMTP settings on Render and try again.", "error")
-        else:
-            flash("Incorrect photographer email or password.", "error")
+            session.clear()
+            session.update(user_id=photographer_id, photographer_id=photographer_id,
+                           photographer_account_id=account["id"], name=account["name"],
+                           email=account["email"], role="photographer")
+            session.permanent = True
+            flash("Welcome back! You are now logged in.", "success")
+            if not account["location"] or not account["specialization"] or not account["qr_code"]:
+                session["photographer_registration_step"] = 2
+                return redirect(url_for("photographer_register_profile"))
+            return redirect(url_for("photographer_dashboard", photographer_id=photographer_id))
+        flash("Incorrect photographer email or password.", "error")
     return render_template("login.html", account_type="Photographer", register=False)
 
 @app.route("/logout")
@@ -482,8 +430,18 @@ def logout():
 @app.route("/customer-dashboard")
 @login_required("customer")
 def customer_dashboard():
-    mine = fetch_bookings("lower(customer_email)=lower(?)", (session.get("email", ""),))
-    return render_template("customer_dashboard.html", bookings=mine, notifications=get_notifications(session.get("email", "")))
+    mine = fetch_bookings("lower(customer_email)=lower(?) AND hidden_by_customer=0", (session.get("email", ""),))
+    photographer_contacts = {}
+    with get_db() as db:
+        for booking in mine:
+            account_id = booking["photographer_id"] - 100000
+            account = db.execute("SELECT phone FROM photographer_accounts WHERE id=?", (account_id,)).fetchone() if account_id > 0 else None
+            photographer_contacts[booking["photographer_id"]] = account["phone"] if account else ""
+        feedback_rows = db.execute("SELECT booking_id FROM feedback WHERE lower(customer_email)=lower(?)", (session.get("email", ""),)).fetchall()
+        customer_feedback = [dict(row) for row in db.execute("SELECT f.*, b.photographer_name FROM feedback f LEFT JOIN bookings b ON b.id=f.booking_id WHERE lower(f.customer_email)=lower(?) AND f.hidden_by_customer=0 ORDER BY f.id DESC", (session.get("email", ""),)).fetchall()]
+    reviewed_ids = {row["booking_id"] for row in feedback_rows}
+    return render_template("customer_dashboard.html", bookings=mine, photographer_contacts=photographer_contacts,
+                           reviewed_ids=reviewed_ids, notifications=get_notifications(session.get("email", ""), "customer"), customer_feedback=customer_feedback)
 
 @app.route("/discover")
 @login_required("customer")
@@ -511,7 +469,11 @@ def photographer_detail(photographer_id):
     if not photographer:
         flash("Photographer not found.", "error")
         return redirect(url_for("home"))
-    return render_template("photographer.html", photographer=photographer)
+    with get_db() as db:
+        profile_reviews = [dict(row) for row in db.execute(
+            "SELECT customer_name, rating, description, created_at FROM feedback WHERE photographer_id=? ORDER BY id DESC",
+            (photographer_id,)).fetchall()]
+    return render_template("photographer.html", photographer=photographer, profile_reviews=profile_reviews)
 
 
 @app.route("/book/<int:photographer_id>", methods=["GET", "POST"])
@@ -558,23 +520,22 @@ def book(photographer_id):
                     db.execute("INSERT INTO photographer_availability(photographer_id,slot_date,start_time,end_time,available) VALUES(?,?,?,?,0)", (photographer_id, selected_date, selected_start, slot["end"]))
                 cur = db.execute("""INSERT INTO bookings(photographer_id,photographer_name,customer_name,customer_email,customer_phone,slot_date,start_time,end_time,service,total_price,advance_percentage,advance_amount,venue_type,event_address,event_notes,status,payment_status,created_at)
                     VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
-                    (photographer_id, photographer["name"], customer, customer_email, customer_phone, selected_date, selected_start, slot["end"], service, total, percentage, advance, venue_type, event_address, event_notes, "Awaiting advance payment", "Pending", datetime.now().isoformat(timespec="seconds")))
+                    (photographer_id, photographer["name"], customer, customer_email, customer_phone, selected_date, selected_start, slot["end"], service, total, percentage, advance, venue_type, event_address, event_notes, "Booking received", "Not collected (demo)", datetime.now().isoformat(timespec="seconds")))
                 booking_id = cur.lastrowid
         except ValueError as exc:
             flash(str(exc), "error")
             return redirect(url_for("book", photographer_id=photographer_id))
         booking = fetch_bookings("id=?", (booking_id,))[0]
-        reference = f"CM-{booking_id:05d}"
+        reference = f"PX-{booking_id:05d}"
         customer_message = (f"Your booking request {reference} has been received. Photographer: {photographer['name']}. "
             f"Service: {service}. Date: {selected_date}, time: {slot['start']}-{slot['end']}. "
-            f"Total: ₹{total:,}. Advance due: ₹{advance:,} ({percentage}%). Status: Awaiting advance payment.")
-        create_notification(customer_email, "customer", "Your Capture Moments booking details", customer_message, booking_id)
+            f"Total: ₹{total:,}. Advance amount shown for demonstration only: ₹{advance:,} ({percentage}%). No payment is collected. Status: Booking received.")
         with get_db() as db:
             photographer_account = db.execute("SELECT email FROM photographer_accounts WHERE id=?", (photographer_id - 100000,)).fetchone() if photographer_id >= 100000 else None
         photographer_email = photographer_account["email"] if photographer_account else photographer.get("email", "")
         photographer_message = (f"New booking request {reference} received from {customer}. Service: {service}. "
             f"Date: {selected_date}, time: {slot['start']}-{slot['end']}. Customer email: {customer_email}. "
-            f"Customer phone: {customer_phone}. Advance due: ₹{advance:,}. Status: Awaiting advance payment.")
+            f"Customer phone: {customer_phone}. Demo advance amount: ₹{advance:,} (display only; no payment collected). Status: Booking received.")
         if photographer_email:
             create_notification(photographer_email, "photographer", "New booking request received", photographer_message, booking_id)
         return render_template("confirmation.html", booking=booking, photographer=photographer)
@@ -607,12 +568,15 @@ def photographer_dashboard(photographer_id):
         session.clear()
         flash("We could not find this photographer account in the current database. Please log in again or contact support.", "error")
         return redirect(url_for("login_choice"))
-    own_bookings = fetch_bookings("photographer_id=?", (photographer_id,))
+    own_bookings = fetch_bookings("photographer_id=? AND hidden_by_photographer=0", (photographer_id,))
+    with get_db() as db:
+        reviews = [dict(row) for row in db.execute(
+            "SELECT * FROM feedback WHERE photographer_id=? ORDER BY id DESC", (photographer_id,)).fetchall()]
     account = None
     if session.get("photographer_account_id"):
         with get_db() as db:
             account = db.execute("SELECT * FROM photographer_accounts WHERE id=?", (session["photographer_account_id"],)).fetchone()
-    return render_template("photographer_dashboard.html", photographer=photographer, bookings=own_bookings, account=account, notifications=get_notifications(session.get("email", "")))
+    return render_template("photographer_dashboard.html", photographer=photographer, bookings=own_bookings, reviews=reviews, account=account, notifications=get_notifications(session.get("email", ""), "photographer"))
 
 
 @app.route("/register/photographer", methods=["GET", "POST"])
@@ -624,16 +588,19 @@ def photographer_register():
         if not name or not email or len(password) < 8:
             flash("Enter your name, a valid email and a password with at least 8 characters.", "error")
             return render_template("photographer_register.html", step=1)
-        with get_db() as db:
-            exists = db.execute("SELECT 1 FROM photographer_accounts WHERE email=?", (email,)).fetchone()
-        if exists:
+        try:
+            with get_db() as db:
+                cur = db.execute("INSERT INTO photographer_accounts(name,email,password_hash) VALUES(?,?,?)",
+                                 (name, email, generate_password_hash(password)))
+            photographer_id = 100000 + cur.lastrowid
+            session.clear()
+            session.update(user_id=photographer_id, photographer_id=photographer_id,
+                           photographer_account_id=cur.lastrowid, name=name, email=email,
+                           role="photographer", photographer_registration_step=2)
+            flash("Your login is created. Complete your photographer profile.", "success")
+            return redirect(url_for("photographer_register_profile"))
+        except sqlite3.IntegrityError:
             flash("An account with this email already exists. Please log in.", "error")
-        else:
-            pending = {"name": name, "email": email, "password_hash": generate_password_hash(password)}
-            if begin_email_otp(email, "register_photographer", pending):
-                flash("A verification code has been sent to your email.", "success")
-                return redirect(url_for("verify_email_otp"))
-            flash("Email verification could not be sent. Configure SMTP settings on Render and try again.", "error")
     return render_template("photographer_register.html", step=1)
 
 @app.route("/register/photographer/profile", methods=["GET", "POST"])
@@ -834,6 +801,33 @@ def add_availability(photographer_id):
     return redirect(url_for("photographer_dashboard", photographer_id=photographer_id))
 
 
+@app.route("/photographer-dashboard/<int:photographer_id>/availability/<int:slot_id>/delete", methods=["POST"])
+@login_required("photographer")
+def delete_availability(photographer_id, slot_id):
+    if session.get("photographer_id") != photographer_id:
+        flash("You can only manage your own availability.", "error")
+        return redirect(url_for("login_choice"))
+    with get_db() as db:
+        slot = db.execute("SELECT * FROM photographer_availability WHERE id=? AND photographer_id=?",
+                          (slot_id, photographer_id)).fetchone()
+        if not slot:
+            flash("Availability slot not found.", "error")
+        elif not slot["available"]:
+            flash("A booked slot cannot be deleted. Complete or cancel its booking first.", "error")
+        else:
+            db.execute("DELETE FROM photographer_availability WHERE id=? AND photographer_id=? AND available=1",
+                       (slot_id, photographer_id))
+            account_id = photographer_id - 100000
+            if account_id > 0:
+                row = db.execute("SELECT slots FROM photographer_accounts WHERE id=?", (account_id,)).fetchone()
+                if row:
+                    slots = json.loads(row["slots"] or "[]")
+                    slots = [x for x in slots if not (x.get("date")==slot["slot_date"] and x.get("start")==slot["start_time"])]
+                    db.execute("UPDATE photographer_accounts SET slots=? WHERE id=?", (json.dumps(slots), account_id))
+            flash("Available slot deleted.", "success")
+    return redirect(url_for("photographer_dashboard", photographer_id=photographer_id) + "#availability")
+
+
 @app.route("/photographer-dashboard/<int:photographer_id>/advance", methods=["POST"])
 @login_required("photographer")
 def update_advance_percentage(photographer_id):
@@ -851,6 +845,134 @@ def update_advance_percentage(photographer_id):
         db.execute("INSERT INTO photographer_settings(photographer_id,advance_percentage) VALUES(?,?) ON CONFLICT(photographer_id) DO UPDATE SET advance_percentage=excluded.advance_percentage", (photographer_id, percentage))
     flash(f"Advance payment updated to {percentage}% for new bookings. Existing bookings are unchanged.", "success")
     return redirect(url_for("photographer_dashboard", photographer_id=photographer_id))
+
+@app.route("/profile")
+@login_required()
+def profile():
+    account = None
+    if session.get("role") == "photographer" and session.get("photographer_account_id"):
+        with get_db() as db:
+            account = db.execute("SELECT name,email,phone,location,specialization,bio,photo FROM photographer_accounts WHERE id=?",
+                                 (session["photographer_account_id"],)).fetchone()
+    return render_template("profile.html", account=account)
+
+
+@app.route("/notifications/<int:notification_id>/delete", methods=["POST"])
+@login_required()
+def delete_notification(notification_id):
+    with get_db() as db:
+        db.execute(
+            "DELETE FROM notifications WHERE id=? AND lower(email)=lower(?) AND role=?",
+            (notification_id, session.get("email", ""), session.get("role", ""))
+        )
+    if session.get("role") == "photographer":
+        return redirect(url_for("photographer_dashboard", photographer_id=session.get("photographer_id")))
+    return redirect(url_for("customer_dashboard"))
+
+
+@app.route("/booking/<int:booking_id>/complete", methods=["POST"])
+@login_required("photographer")
+def complete_booking(booking_id):
+    with get_db() as db:
+        booking = db.execute("SELECT * FROM bookings WHERE id=?", (booking_id,)).fetchone()
+        if not booking or booking["photographer_id"] != session.get("photographer_id"):
+            flash("You are not allowed to update this booking.", "error")
+        elif booking["status"] == "Cancelled":
+            flash("A cancelled booking cannot be marked completed.", "error")
+        else:
+            db.execute("UPDATE bookings SET status='Completed' WHERE id=?", (booking_id,))
+            flash("Booking marked as completed. The customer can now leave feedback.", "success")
+    return redirect(url_for("photographer_dashboard", photographer_id=session.get("photographer_id")))
+
+
+@app.route("/booking/<int:booking_id>/hide-completed", methods=["POST"])
+@login_required("photographer")
+def hide_completed_booking(booking_id):
+    with get_db() as db:
+        booking = db.execute("SELECT * FROM bookings WHERE id=?", (booking_id,)).fetchone()
+        if not booking or booking["photographer_id"] != session.get("photographer_id"):
+            flash("You cannot remove this event.", "error")
+        elif booking["status"] != "Completed":
+            flash("Only completed events can be removed from this list.", "error")
+        else:
+            db.execute("UPDATE bookings SET hidden_by_photographer=1 WHERE id=?", (booking_id,))
+            flash("Completed event removed from your dashboard. The customer's booking history is unchanged.", "success")
+    return redirect(url_for("photographer_dashboard", photographer_id=session.get("photographer_id")) + "#bookings")
+
+@app.route("/booking/<int:booking_id>/hide-customer", methods=["POST"])
+@login_required("customer")
+def hide_customer_completed_booking(booking_id):
+    with get_db() as db:
+        booking = db.execute("SELECT * FROM bookings WHERE id=? AND lower(customer_email)=lower(?)",
+                             (booking_id, session.get("email", ""))).fetchone()
+        if not booking or booking["status"] != "Completed":
+            flash("Only your completed bookings can be removed from this dashboard.", "error")
+        else:
+            db.execute("UPDATE bookings SET hidden_by_customer=1 WHERE id=?", (booking_id,))
+            flash("Completed event hidden from your dashboard. Your booking record and feedback are preserved.", "success")
+    return redirect(url_for("customer_dashboard") + "#bookings")
+
+
+@app.route("/feedback/<int:feedback_id>/hide", methods=["POST"])
+@login_required("customer")
+def hide_customer_feedback(feedback_id):
+    with get_db() as db:
+        review = db.execute("SELECT * FROM feedback WHERE id=?", (feedback_id,)).fetchone()
+        if not review or review["customer_email"].lower() != session.get("email", "").lower():
+            flash("Feedback not found for your account.", "error")
+        else:
+            db.execute("UPDATE feedback SET hidden_by_customer=1 WHERE id=?", (feedback_id,))
+            flash("Feedback removed from your dashboard. The photographer's review remains visible.", "success")
+    return redirect(url_for("customer_dashboard") + "#feedback-given")
+
+@app.route("/booking/<int:booking_id>/feedback", methods=["GET", "POST"])
+@login_required("customer")
+def booking_feedback(booking_id):
+    with get_db() as db:
+        booking = db.execute("SELECT * FROM bookings WHERE id=?", (booking_id,)).fetchone()
+        if not booking or booking["customer_email"].lower() != session.get("email", "").lower():
+            flash("Booking not found for your account.", "error")
+            return redirect(url_for("customer_dashboard"))
+        if booking["status"] != "Completed":
+            flash("Feedback is available after the photographer marks the booking completed.", "error")
+            return redirect(url_for("customer_dashboard"))
+        existing = db.execute("SELECT id FROM feedback WHERE booking_id=?", (booking_id,)).fetchone()
+        if existing:
+            flash("Feedback has already been submitted for this booking.", "error")
+            return redirect(url_for("customer_dashboard"))
+        if request.method == "POST":
+            description = request.form.get("description", "").strip()
+            try:
+                rating = int(request.form.get("rating", "0"))
+            except ValueError:
+                rating = 0
+            if not description or rating < 1 or rating > 5:
+                flash("Please enter a review and select a star rating from 1 to 5.", "error")
+            else:
+                db.execute("""INSERT INTO feedback(booking_id,photographer_id,customer_name,customer_email,rating,description,created_at)
+                    VALUES(?,?,?,?,?,?,?)""",
+                    (booking_id, booking["photographer_id"], booking["customer_name"], booking["customer_email"],
+                     rating, description, datetime.now().isoformat(timespec="seconds")))
+                photographer_account_id = booking["photographer_id"] - 100000
+                photographer = db.execute("SELECT email FROM photographer_accounts WHERE id=?", (photographer_account_id,)).fetchone() if photographer_account_id > 0 else None
+                photographer_email = photographer["email"] if photographer else ""
+                notification_time = datetime.now().isoformat(timespec="seconds")
+                review_notice = f"{booking['customer_name']} submitted a {rating}/5 star review for booking PX-{booking_id:05d}."
+                if photographer_email:
+                    db.execute(
+                        "INSERT INTO notifications(email,role,title,message,booking_id,created_at) VALUES(?,?,?,?,?,?)",
+                        (photographer_email, "photographer", "New customer feedback", review_notice,
+                         booking_id, notification_time)
+                    )
+                db.execute(
+                    "INSERT INTO notifications(email,role,title,message,booking_id,created_at) VALUES(?,?,?,?,?,?)",
+                    (booking["customer_email"], "customer", "Feedback submitted",
+                     f"Your feedback for booking PX-{booking_id:05d} was submitted successfully.", booking_id, notification_time)
+                )
+                flash("Thank you! Your feedback has been sent to the photographer and saved to their profile.", "success")
+                return redirect(url_for("customer_dashboard"))
+    return render_template("feedback.html", booking=dict(booking))
+
 
 @app.route("/booking/<int:booking_id>/cancel", methods=["POST"])
 @login_required()
@@ -870,6 +992,24 @@ def cancel_booking(booking_id):
         else:
             db.execute("UPDATE bookings SET status='Cancelled' WHERE id=?", (booking_id,))
             db.execute("UPDATE photographer_availability SET available=1 WHERE photographer_id=? AND slot_date=? AND start_time=?", (booking["photographer_id"], booking["slot_date"], booking["start_time"]))
+            if is_customer:
+                photographer_account_id = booking["photographer_id"] - 100000
+                photographer_row = db.execute("SELECT email FROM photographer_accounts WHERE id=?", (photographer_account_id,)).fetchone() if photographer_account_id > 0 else None
+                photographer_email = photographer_row["email"] if photographer_row else next((p["email"] for p in photographers if p["id"] == booking["photographer_id"]), "")
+                actor_name = booking["customer_name"]
+            else:
+                photographer_email = session.get("email", "")
+                actor_name = booking["photographer_name"]
+            notification_time = datetime.now().isoformat(timespec="seconds")
+            cancellation_text = f"Booking PX-{booking_id:05d} for {booking['service']} on {booking['slot_date']} was cancelled by {actor_name}."
+            recipients = [(booking["customer_email"], "customer"), (photographer_email, "photographer")]
+            inserted_recipients = set()
+            for recipient_email, recipient_role in recipients:
+                key = (recipient_email.lower(), recipient_role)
+                if recipient_email and key not in inserted_recipients:
+                    db.execute("INSERT INTO notifications(email,role,title,message,booking_id,created_at) VALUES(?,?,?,?,?,?)",
+                               (recipient_email, recipient_role, "Booking cancelled", cancellation_text, booking_id, notification_time))
+                    inserted_recipients.add(key)
             flash("Booking cancelled. The time slot is available again.", "success")
     if session.get("role") == "photographer":
         return redirect(url_for("photographer_dashboard", photographer_id=session["photographer_id"]))

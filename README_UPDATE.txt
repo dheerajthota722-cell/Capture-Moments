@@ -1,4 +1,4 @@
-CAPTUREMOMENTS - CUSTOMER + PHOTOGRAPHER ACCOUNT UPDATE
+Pixora - CUSTOMER + PHOTOGRAPHER ACCOUNT UPDATE
 
 FEATURES
 - Customer: separate login and registration, customer dashboard, photographer discovery and booking.
@@ -15,19 +15,19 @@ FEATURES
 
 RUN LOCALLY
 1. Extract the ZIP.
-2. Open a terminal in the CaptureMoments folder.
+2. Open a terminal in the Pixora folder.
 3. Install: pip install -r requirements.txt
 4. Run: python app.py
 5. Visit: http://127.0.0.1:5000
 
 EXISTING DEMO PHOTOGRAPHER ACCOUNTS
 Password for all six original demo accounts: Capture@123
-1. photographer1@capturemoments.demo
-2. photographer2@capturemoments.demo
-3. photographer3@capturemoments.demo
-4. photographer4@capturemoments.demo
-5. photographer5@capturemoments.demo
-6. photographer6@capturemoments.demo
+1. photographer1@Pixora.demo
+2. photographer2@Pixora.demo
+3. photographer3@Pixora.demo
+4. photographer4@Pixora.demo
+5. photographer5@Pixora.demo
+6. photographer6@Pixora.demo
 
 CUSTOMERS
 Register from the Customer option using a unique email and a password of at least 8 characters.
@@ -36,11 +36,11 @@ NEW PHOTOGRAPHERS
 Choose Photographer Register. Complete the account step, then complete the profile step. After registration, use the same email and password at Photographer Login.
 
 RENDER SETTINGS
-- Root Directory: CaptureMoments (if this folder is at the repository root); otherwise leave blank if its contents are at repository root.
+- Root Directory: Pixora (if this folder is at the repository root); otherwise leave blank if its contents are at repository root.
 - Build Command: pip install -r requirements.txt
 - Start Command: gunicorn app:app
 - Add SECRET_KEY with a long random value.
-- Mount a Render persistent disk at /var/data. Set DATABASE_PATH=/var/data/capturemoments.db and UPLOAD_FOLDER=/var/data/uploads. This keeps photographer accounts, profile pictures and portfolio image files across redeploys.
+- Mount a Render persistent disk at /var/data. Set DATABASE_PATH=/var/data/Pixora.db and UPLOAD_FOLDER=/var/data/uploads. This keeps photographer accounts, profile pictures and portfolio image files across redeploys.
 - The app serves uploaded files from /uploads, so UPLOAD_FOLDER can be outside the project static directory. Without a persistent disk (or external object storage), uploaded files and the SQLite database can be lost when the service is redeployed or its instance is replaced.
 
 PROTOTYPE LIMITATIONS
@@ -64,7 +64,7 @@ LATEST PROFILE + PORTFOLIO UPDATE
 - The actual uploaded profile picture is displayed on the photographer public profile and customer discovery cards. Profiles without a picture show an initial placeholder rather than a stock portrait.
 - Portfolio uploads, replacement-independent individual deletion and responsive gallery display are supported.
 - Both profile and portfolio images use unique filenames and an environment-configurable upload directory.
-- For Render persistence, mount a disk at /var/data and configure DATABASE_PATH=/var/data/capturemoments.db and UPLOAD_FOLDER=/var/data/uploads.
+- For Render persistence, mount a disk at /var/data and configure DATABASE_PATH=/var/data/Pixora.db and UPLOAD_FOLDER=/var/data/uploads.
 - Image uploads are limited to 8 MB and accepted extensions are JPG, JPEG, PNG, WEBP and GIF.
 
 
@@ -93,7 +93,7 @@ LATEST SECURITY + BOOKING NOTIFICATION UPDATE
 - Registered photographer login requires password plus email OTP verification.
 - OTPs are random six-digit codes, expire after 10 minutes, are stored as password hashes, and are limited to five verification attempts.
 - OTP delivery requires SMTP environment variables. Configure SMTP_HOST, SMTP_PORT (587), SMTP_USERNAME, SMTP_PASSWORD and SMTP_FROM in Render. For Gmail, use an app password, not your normal account password. Without valid SMTP settings, registration/login verification will fail closed rather than silently bypassing 2-step verification.
-- The six built-in @capturemoments.demo demonstration photographer accounts remain exempt from email OTP because their email addresses are placeholders and cannot receive mail. Remove/disable demo accounts before public production use.
+- The six built-in @Pixora.demo demonstration photographer accounts remain exempt from email OTP because their email addresses are placeholders and cannot receive mail. Remove/disable demo accounts before public production use.
 - When a booking request is created, an in-app notification is stored for both customer and photographer with the booking reference, service, date/time, contact details and advance amount. If SMTP is configured, the same notifications are also emailed.
 - Since payment verification is not integrated yet, notifications accurately say “Awaiting advance payment”; they do not claim that the booking is payment-confirmed.
 - Customer and photographer dashboards display the latest 20 in-app notifications.
@@ -118,8 +118,57 @@ After saving variables, manually redeploy/restart the Render service. For SSL in
 
 RESEND EMAIL SETTINGS (UPDATED)
 - In Render Environment, set RESEND_API_KEY to your private Resend API key. Do not put it in source code or GitHub.
-- Set RESEND_FROM to a sender address verified in your Resend account, for example: Capture Moments <noreply@your-verified-domain.com>.
+- Set RESEND_FROM to a sender address verified in your Resend account, for example: Pixora <noreply@your-verified-domain.com>.
 - Remove the old SMTP_HOST, SMTP_PORT, SMTP_SECURITY, SMTP_USERNAME, SMTP_PASSWORD and SMTP_FROM variables if you are no longer using SMTP.
 - Save the environment variables and manually redeploy/restart the Render service.
 - The existing six-digit OTP generation, 10-minute expiry, hashed database storage, five-attempt limit and fail-closed behavior are unchanged.
 - Resend test sender onboarding@resend.dev is restricted; for real users, verify a domain in Resend and use an allowed sender address in RESEND_FROM.
+
+LATEST UPDATE - OTP TEMPORARILY DISABLED
+- Email/SMS OTP has been removed from customer registration, customer login, photographer registration and photographer login for now.
+- Customers can register and log in using email and password. Photographer accounts can register, complete their profile and log in using email and password.
+- Passwords continue to be stored as secure password hashes.
+- The email verification page and OTP generation/verification flow have been removed. OTP can be integrated later using Amazon SNS as planned.
+- Booking notification behavior remains separate and unchanged: in-app notifications are created for the customer and photographer; email delivery still depends on the Resend environment variables.
+
+
+LATEST HOTFIX - EMAIL/SMS DELIVERY PAUSED
+- OTP generation and verification remain removed from customer and photographer registration/login.
+- Outbound email/SMS delivery is also temporarily disabled, so booking creation will not call SMTP or Resend and will not produce email-delivery errors.
+- In-app booking notifications are still saved for both customer and photographer and remain visible in their dashboards.
+- Amazon SNS/email delivery can be integrated later.
+
+
+LATEST UPDATE
+- Preserves the current scroll position after dashboard POST actions such as save and delete.
+- Calculates live average ratings and review counts from submitted customer feedback for registered photographers.
+- Displays submitted customer reviews on the photographer public profile.
+- Replaces the photographer dashboard availability text list with responsive date/time cards in a grid.
+
+LATEST DASHBOARD / BOOKING UX UPDATE (2026-12-16)
+- Notifications are now filtered by both account email and role. New-booking alerts are sent to the photographer only; customers see their booking in My Bookings and the confirmation page, avoiding a duplicate photographer-facing alert.
+- Added per-account archive controls: photographers can remove completed events from their own dashboard, and customers can remove their submitted-feedback event from their own dashboard. These actions do not delete the other account's history or remove the public review.
+- Customer booking time selection now uses responsive date/time cards instead of a plain select list, with a selected-slot summary and short booking guidance panels to use the previously empty space.
+- Existing databases are migrated automatically with per-account hidden flags; existing bookings and reviews are retained.
+- Navigation labels now consistently say “Log out”. Dashboard links remain role-specific. Logout returns to the account-selection/login page by design.
+
+Validation: app.py passed Python bytecode compilation. Full Flask route/browser testing could not be run in this build environment because Flask/Werkzeug dependencies are not installed here; install requirements.txt before running the application.
+
+
+PIXORA UPDATE NOTES
+===================
+- Rebranded the header mark and navigation to Pixora.
+- Added role-aware Profile navigation and profile details page.
+- Added safe removal of available photographer slots (booked slots cannot be removed).
+- Added customer-side hiding of completed bookings without deleting booking history.
+- Added a database migration flag for customer-side event hiding.
+- Removed startup logic that rewrote pending booking/payment statuses. Existing records are preserved.
+- Added responsive navigation, profile layout and booking-page mobile layout.
+
+IMPORTANT INTEGRATION STATUS
+----------------------------
+The supplied source does not contain a live Razorpay checkout flow or email-delivery provider.
+The current booking code explicitly marks advance payments as "Not collected (demo)" and email/SMS delivery is disabled.
+Do not advertise payments or email delivery as active until those integrations are configured and tested.
+Keep SECRET_KEY and DATABASE_PATH/UPLOAD_FOLDER configured as persistent Render environment/storage settings.
+Use a persistent disk/database for SQLite data and uploaded images; ephemeral deployment storage can be lost on redeploy.
