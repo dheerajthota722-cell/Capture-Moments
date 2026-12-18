@@ -11,13 +11,14 @@
   <p>Address: {{ booking.event_address }}</p>
   <h2>Total price: ₹{{ "{:,}".format(booking.price) }}</h2>
   <section class="panel">
-    <h2>Advance amount (demo only)</h2>
-    <p>Illustrative advance amount: <strong>₹{{ "{:,}".format(booking.advance_amount) }}</strong> ({{ booking.advance_percentage }}% of total price).</p>
-    <p class="hint">This is a demonstration project. No online or offline payment is required or collected.</p>
+    <h2>Advance payment</h2>
+    <p>Advance to be paid: <strong>₹{{ "{:,}".format(booking.advance_amount) }}</strong> ({{ booking.advance_percentage }}% of the total price).</p>
+    <p>After submitting this booking request, contact the photographer using the details below to discuss and complete the advance payment directly. The remaining balance can be settled with the photographer as agreed.</p>
+    <p class="hint">Pixora does not collect or process payments. No QR code or online payment is required on this website.</p>
   </section>
-  <p><strong>Payment:</strong> Not collected — demo project</p>
+  <p><strong>Payment arrangement:</strong> Contact the photographer directly</p>
   <p><strong>Booking status:</strong> {{ booking.status }}</p>
-  <p class="hint">A booking notification has been saved for you and the photographer. Email/SMS notifications are temporarily disabled.</p>
+  <p class="hint">A booking notification has been saved for you and the photographer. Email/SMS notifications are currently disabled.</p>
   <section class="panel">
     <h2>Photographer contact</h2>
     <p>Phone number: {% if photographer.phone %}<a href="tel:{{ photographer.phone }}">{{ photographer.phone }}</a>{% else %}Not provided by the photographer{% endif %}</p>

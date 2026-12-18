@@ -213,7 +213,7 @@ def all_photographers():
     profiles = copy.deepcopy(photographers) + registered_photographers()
     profiles = apply_saved_prices(profiles)
     with get_db() as db:
-        rows = db.execute("SELECT photographer_id, slot_date, start_time, end_time, available FROM photographer_availability ORDER BY slot_date, start_time").fetchall()
+        rows = db.execute("SELECT id, photographer_id, slot_date, start_time, end_time, available FROM photographer_availability ORDER BY slot_date, start_time").fetchall()
     saved_slots = {}
     for row in rows:
         saved_slots.setdefault(row["photographer_id"], []).append({
@@ -414,7 +414,7 @@ def photographer_login():
                            email=account["email"], role="photographer")
             session.permanent = True
             flash("Welcome back! You are now logged in.", "success")
-            if not account["location"] or not account["specialization"] or not account["qr_code"]:
+            if not account["location"] or not account["specialization"]:
                 session["photographer_registration_step"] = 2
                 return redirect(url_for("photographer_register_profile"))
             return redirect(url_for("photographer_dashboard", photographer_id=photographer_id))
@@ -520,7 +520,7 @@ def book(photographer_id):
                     db.execute("INSERT INTO photographer_availability(photographer_id,slot_date,start_time,end_time,available) VALUES(?,?,?,?,0)", (photographer_id, selected_date, selected_start, slot["end"]))
                 cur = db.execute("""INSERT INTO bookings(photographer_id,photographer_name,customer_name,customer_email,customer_phone,slot_date,start_time,end_time,service,total_price,advance_percentage,advance_amount,venue_type,event_address,event_notes,status,payment_status,created_at)
                     VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
-                    (photographer_id, photographer["name"], customer, customer_email, customer_phone, selected_date, selected_start, slot["end"], service, total, percentage, advance, venue_type, event_address, event_notes, "Booking received", "Not collected (demo)", datetime.now().isoformat(timespec="seconds")))
+                    (photographer_id, photographer["name"], customer, customer_email, customer_phone, selected_date, selected_start, slot["end"], service, total, percentage, advance, venue_type, event_address, event_notes, "Booking received", "To be arranged with photographer", datetime.now().isoformat(timespec="seconds")))
                 booking_id = cur.lastrowid
         except ValueError as exc:
             flash(str(exc), "error")
@@ -529,13 +529,13 @@ def book(photographer_id):
         reference = f"PX-{booking_id:05d}"
         customer_message = (f"Your booking request {reference} has been received. Photographer: {photographer['name']}. "
             f"Service: {service}. Date: {selected_date}, time: {slot['start']}-{slot['end']}. "
-            f"Total: ₹{total:,}. Advance amount shown for demonstration only: ₹{advance:,} ({percentage}%). No payment is collected. Status: Booking received.")
+            f"Total: ₹{total:,}. Advance due: ₹{advance:,} ({percentage}%). Please contact the photographer to arrange payment directly. Pixora does not collect payment.")
         with get_db() as db:
             photographer_account = db.execute("SELECT email FROM photographer_accounts WHERE id=?", (photographer_id - 100000,)).fetchone() if photographer_id >= 100000 else None
         photographer_email = photographer_account["email"] if photographer_account else photographer.get("email", "")
         photographer_message = (f"New booking request {reference} received from {customer}. Service: {service}. "
             f"Date: {selected_date}, time: {slot['start']}-{slot['end']}. Customer email: {customer_email}. "
-            f"Customer phone: {customer_phone}. Demo advance amount: ₹{advance:,} (display only; no payment collected). Status: Booking received.")
+            f"Customer phone: {customer_phone}. Advance due: ₹{advance:,} ({percentage}%). Please contact the customer to arrange payment directly. Pixora does not collect payment.")
         if photographer_email:
             create_notification(photographer_email, "photographer", "New booking request received", photographer_message, booking_id)
         return render_template("confirmation.html", booking=booking, photographer=photographer)
@@ -614,40 +614,17 @@ def photographer_register_profile():
         phone = request.form.get("phone", "").strip()
         location = request.form.get("location", "").strip()
         specialization = request.form.get("specialization", "").strip()
-        qr_file = request.files.get("qr_code")
         if not location or not specialization:
             flash("Location and specialization are required.", "error")
             return render_template("photographer_register.html", step=2)
-        qr_url = save_uploaded_image(qr_file, "upi_qr")
-        if not qr_url:
-            flash("Please upload your UPI QR code as a JPG, PNG, WEBP or GIF image.", "error")
-            return render_template("photographer_register.html", step=2)
+        # Payment is arranged directly between the customer and photographer after contact.
         with get_db() as db:
-            db.execute("UPDATE photographer_accounts SET bio=?,phone=?,location=?,specialization=?,qr_code=? WHERE id=?",
-                       (bio, phone, location, specialization, qr_url, account_id))
+            db.execute("UPDATE photographer_accounts SET bio=?,phone=?,location=?,specialization=? WHERE id=?",
+                       (bio, phone, location, specialization, account_id))
         session.pop("photographer_registration_step", None)
         flash("Your photographer profile is ready!", "success")
         return redirect(url_for("photographer_dashboard", photographer_id=session["photographer_id"]))
     return render_template("photographer_register.html", step=2)
-
-@app.route("/photographer-dashboard/<int:photographer_id>/qr-code", methods=["POST"])
-@login_required("photographer")
-def upload_photographer_qr(photographer_id):
-    account_id = session.get("photographer_account_id")
-    if session.get("photographer_id") != photographer_id or not account_id:
-        flash("You cannot edit this payment QR code.", "error")
-        return redirect(url_for("login_choice"))
-    qr_url = save_uploaded_image(request.files.get("qr_code"), "upi_qr")
-    if not qr_url:
-        flash("Choose a valid JPG, PNG, WEBP or GIF UPI QR image.", "error")
-        return redirect(url_for("photographer_dashboard", photographer_id=photographer_id))
-    with get_db() as db:
-        old = db.execute("SELECT qr_code FROM photographer_accounts WHERE id=?", (account_id,)).fetchone()
-        db.execute("UPDATE photographer_accounts SET qr_code=? WHERE id=?", (qr_url, account_id))
-    if old and old["qr_code"]:
-        delete_uploaded_image(old["qr_code"])
-    flash("UPI payment QR code saved.", "success")
-    return redirect(url_for("photographer_dashboard", photographer_id=photographer_id))
 
 
 @app.route("/photographer-dashboard/<int:photographer_id>/profile", methods=["POST"])

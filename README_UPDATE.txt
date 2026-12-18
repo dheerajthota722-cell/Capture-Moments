@@ -78,12 +78,11 @@ LATEST BOOKING + ADVANCE PAYMENT UPDATE
 - IMPORTANT: This version does not collect money or verify payments. Do not mark a booking as paid based on a screenshot or the confirmation page. Payment gateway, dynamic QR/UPI flow and server-side payment verification are the next payment integration task.
 
 
-LATEST PHOTOGRAPHER UPI QR UPDATE
-- New photographer registration requires a UPI QR image upload in profile setup.
-- UPI QR image is saved per photographer in the configured upload directory and its URL is stored in photographer_accounts.qr_code. Existing SQLite databases are migrated automatically.
-- Existing registered photographers can upload or replace their QR code from the dashboard.
-- When a customer selects a service, the photographer's QR panel is revealed with the service/advance amount preview. The QR is also shown on the booking confirmation page.
-- This is a display-only QR workflow. The website does not verify UPI payments; payment status remains Pending until a proper payment-verification integration is added.
+PREVIOUS UPI QR IMPLEMENTATION (REMOVED)
+- UPI QR upload and QR payment steps have been removed from photographer registration and booking.
+- Customers see the calculated advance amount after submitting a booking request.
+- Customers contact the photographer directly and arrange the advance payment and remaining balance with them.
+- Pixora does not collect, process or verify payments.
 
 
 LATEST SECURITY + BOOKING NOTIFICATION UPDATE
@@ -168,7 +167,14 @@ PIXORA UPDATE NOTES
 IMPORTANT INTEGRATION STATUS
 ----------------------------
 The supplied source does not contain a live Razorpay checkout flow or email-delivery provider.
-The current booking code explicitly marks advance payments as "Not collected (demo)" and email/SMS delivery is disabled.
+Advance payments are arranged directly between the customer and photographer; Pixora does not collect or process payments. Email/SMS delivery is disabled.
 Do not advertise payments or email delivery as active until those integrations are configured and tested.
 Keep SECRET_KEY and DATABASE_PATH/UPLOAD_FOLDER configured as persistent Render environment/storage settings.
 Use a persistent disk/database for SQLite data and uploaded images; ephemeral deployment storage can be lost on redeploy.
+
+
+CURRENT MANUAL ADVANCE PAYMENT WORKFLOW
+- Photographer registration requires bio (optional), phone, location and specialization; no QR image is requested.
+- Booking confirmation displays the agreed advance amount and photographer contact details.
+- Customer contacts the photographer and completes payment directly using a method agreed between them.
+- The website does not take payment or automatically verify payment.
