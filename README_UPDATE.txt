@@ -178,3 +178,53 @@ CURRENT MANUAL ADVANCE PAYMENT WORKFLOW
 - Booking confirmation displays the agreed advance amount and photographer contact details.
 - Customer contacts the photographer and completes payment directly using a method agreed between them.
 - The website does not take payment or automatically verify payment.
+
+
+AWS DYNAMODB INTEGRATION — STAGE 1
+=================================
+
+This update adds the secure AWS SDK connection foundation. Existing Flask
+routes still use SQLite at this stage; application data has NOT yet been
+migrated to DynamoDB.
+
+Region:
+  ap-southeast-2
+
+Added:
+  aws_dynamodb.py       Shared DynamoDB resource/client and table registry.
+  check_dynamodb.py     Read-only check of all 8 table names and key schemas.
+  .env.example          Safe configuration template (contains no credentials).
+
+Setup on Windows:
+  1. Open PowerShell in the Pixora folder.
+  2. Create/activate your Python virtual environment if you use one.
+  3. Install dependencies:
+       pip install -r requirements.txt
+  4. Configure AWS credentials securely using an AWS profile:
+       aws configure
+     Do not paste access keys into Python files or commit them to Git.
+  5. Ensure the IAM identity used by the app has permission to call
+     dynamodb:DescribeTable on the eight Pixora tables.
+  6. Run the read-only connection/schema test:
+       python check_dynamodb.py
+
+For Render:
+  Set AWS_REGION=ap-southeast-2 in the service's private environment settings.
+  Configure AWS access using a workload IAM role where supported. If static
+  credentials are required, keep them only in Render's private environment
+  settings and rotate them if they were ever exposed. Never add them to Git.
+
+Expected key schemas (confirm with check_dynamodb.py before data migration):
+  Pixora_Availability:          photographer_id (HASH), slot_datetime (RANGE)
+  Pixora_Bookings:              booking_id (HASH)
+  Pixora_Customers:             email (HASH)
+  Pixora_Feedback:              photographer_id (HASH), booking_id (RANGE)
+  Pixora_Notifications:         recipient_key (HASH), notification_key (RANGE)
+  Pixora_PhotographerPrices:    photographer_id (HASH), service_name (RANGE)
+  Pixora_Photographers:         photographer_id (HASH)
+  Pixora_PhotographerSettings:  photographer_id (HASH)
+
+IMPORTANT:
+  This is the connection foundation only. It intentionally does not change
+  the existing SQLite-backed routes or copy data. Do not switch off/delete
+  SQLite until the full route-by-route migration and backup are completed.
